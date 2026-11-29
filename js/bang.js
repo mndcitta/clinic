@@ -22,7 +22,9 @@ window.Bang = (function () {
 .bang .b-main.zoom .b-card:not(.big){visibility:hidden}
 .bang .b-card.big{position:absolute;inset:.55em .7em;z-index:5;font-size:2em}
 .bang .b-card.big.b-wxc{font-size:1.45em}
-.bang .b-card.pin::after{content:'📌';position:absolute;bottom:.3em;right:.45em;font-size:.9em;opacity:.85}
+.bang .b-card.pin::after{content:'';position:absolute;bottom:.35em;right:.45em;width:1.3em;height:1.3em;background:var(--gold);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z'/%3E%3C/svg%3E") center/contain no-repeat}
 .bang .b-main{touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .bang .b-card.big .b-serve{grid-template-columns:repeat(auto-fill,minmax(12em,1fr))}
 .bang .b-card.big.b-qr{justify-content:center}
