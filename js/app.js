@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.64';
+const APP_VERSION = 'Clinic 0.65';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1829,9 +1829,27 @@ function placeField(b) {
 const mbs = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
 const u8b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); };
 function videoField(b) {
-  let items = (b.vids || []).map(v => ({ ...v }));
+  let items = (b.vids || []).map(v => ({ ...v, br: (v.br || []).slice() }));
   const box = h('div', { style: 'display:grid;gap:6px' }), prog = h('div', { class: 'small' });
-  const save = () => api('video.save', { list: items.map(v => ({ id: v.id, t: v.t })) });
+  const save = () => api('video.save', { list: items.map(v => ({ id: v.id, t: v.t, br: v.br || [] })) });
+  // Phát ở chi nhánh nào (từ 2 chi nhánh): không tích ô nào = mọi chi nhánh. Máy chủ chỉ tải về video nó cần phát.
+  const bl = b.branches || [];
+  const brLine = v => {
+    if (bl.length < 2) return null;
+    const live = (v.br || []).filter(id => bl.some(x => x.id === id));
+    const label = h('span', { class: 'small' }, '📍 Phát ở: ' + (live.length ? live.map(id => bl.find(x => x.id === id).name).join(', ') : 'tất cả chi nhánh'));
+    const pick = h('div', { hidden: true, style: 'display:grid;gap:4px;padding:4px 0 4px 18px' }, bl.map(x => {
+      const cb = h('input', { type: 'checkbox', checked: live.includes(x.id), style: 'width:18px;height:18px;margin:0' });
+      cb.onchange = () => {
+        const old = (v.br || []).slice();
+        v.br = cb.checked ? [...new Set([...live, x.id])] : live.filter(id => id !== x.id);
+        save().then(() => { draw(); toast(v.br.length ? 'Đã chọn nơi phát' : 'Phát ở tất cả chi nhánh'); }).catch(() => { v.br = old; draw(); });
+      };
+      return h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, cb, h('span', {}, x.name));
+    }), h('div', { class: 'small muted' }, 'Không tích ô nào = phát ở mọi chi nhánh.'));
+    const btn = h('button', { class: 'btn ghost small', onclick: () => { pick.hidden = !pick.hidden; } }, 'Chọn');
+    return h('div', { style: 'padding-left:1.6em' }, h('div', { class: 'row', style: 'align-items:center;gap:8px' }, label, btn), pick);
+  };
   const row = (v, i) => {
     const name = h('input', { value: v.t, style: 'flex:1;min-width:0' });
     name.onchange = () => {
@@ -1849,12 +1867,12 @@ function videoField(b) {
       const old = items.slice(); items.splice(i, 1); draw();
       save().then(() => toast('Đã bỏ video (tệp vẫn giữ trên máy chủ, thư mục video/xoa)')).catch(() => { items = old; draw(); });
     };
-    return h('div', { class: 'row', style: 'align-items:center;gap:6px;flex-wrap:nowrap' },
+    return h('div', { style: 'display:grid;gap:2px' }, h('div', { class: 'row', style: 'align-items:center;gap:6px;flex-wrap:nowrap' },
       h('span', { class: 'small muted' }, `${i + 1}.`), name,
       h('span', { class: 'small muted', style: 'white-space:nowrap' }, mbs(v.sz)),
       h('button', { class: 'btn ghost small', disabled: i === 0, title: 'Phát sớm hơn', onclick: () => move(-1) }, '▲'),
       h('button', { class: 'btn ghost small', disabled: i === items.length - 1, title: 'Phát muộn hơn', onclick: () => move(1) }, '▼'),
-      h('button', { class: 'btn ghost small', title: 'Bỏ khỏi màn hình', onclick: drop }, '✕'));
+      h('button', { class: 'btn ghost small', title: 'Bỏ khỏi màn hình', onclick: drop }, '✕')), brLine(v));
   };
   const draw = () => box.replaceChildren(...(items.length ? items.map(row) : [h('div', { class: 'small muted' }, 'Chưa có video nào')]));
   draw();
@@ -1891,7 +1909,7 @@ function videoField(b) {
         if (r.done) {
           toast(`Đã tải lên "${t}". Các máy chủ khác tự lấy về qua mạng nội bộ.`);
           const nb = await api('board.get', {}, true).catch(() => null);
-          if (nb) { items = (nb.vids || []).map(v => ({ ...v })); draw(); }
+          if (nb) { items = (nb.vids || []).map(v => ({ ...v, br: (v.br || []).slice() })); draw(); }
         }
       }
       prog.replaceChildren(stop ? 'Đã dừng tải lên' : '');
