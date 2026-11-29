@@ -11,6 +11,18 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="MND Citta">
 <meta name="theme-color" content="#8a6d24">
+<script>/* CHUYỂN ĐỊA CHỈ: địa chỉ cũ (chuoique.github.io/spa-connect) chuyển sang đây kèm dữ liệu máy trong "#chuyen=..."
+   (ghép máy, ngôn ngữ, giao diện). Phần sau dấu # chỉ nằm trong trình duyệt, không gửi lên mạng.
+   Chỉ ghi khóa máy này chưa có, rồi xóa ngay khỏi thanh địa chỉ. Phải chạy TRƯỚC conn.js. */
+(function () {
+  var m = /^#chuyen=(.+)$/.exec(location.hash);
+  if (!m) return;
+  try {
+    var o = JSON.parse(decodeURIComponent(escape(atob(decodeURIComponent(m[1])))));
+    for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k) && typeof o[k] === 'string' && localStorage.getItem(k) == null) localStorage.setItem(k, o[k]);
+  } catch (e) {}
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+})();</script>
 <script>/* áp giao diện đã chọn ngay khi mở (không nháy màu) */
 try { var t = localStorage.getItem('theme'); if (t && t !== 'auto') document.documentElement.setAttribute('data-theme', t); } catch (e) {}</script>
 <style>

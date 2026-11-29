@@ -3,7 +3,7 @@
 // Dùng chung cho: bang.html (trình duyệt toàn màn hình trên máy chủ phụ) và app của quản trị (nút "Xem màn hình").
 window.Bang = (function () {
   'use strict';
-  const APP_URL = 'https://chuoique.github.io/spa-connect/';
+  const APP_URL = 'https://mndcitta.github.io/clinic/';
   const CSS = `
 .bang{--bg:#f7f2e8;--card:#fffdf8;--card2:#fbf8f0;--ink:#2b2418;--muted:#7d7262;--gold:#8a6d24;--gold2:#b8973f;--line:#e6dcc6;--live:#2f7d5b;--wait:#b7791f;--rain:#2b6cb0;--on:#fff;
   position:fixed;inset:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Noto Sans",sans-serif;
@@ -203,7 +203,7 @@ window.Bang = (function () {
       off.textContent = opt.showOff && !d.on ? 'Màn hình đang tắt trong cài đặt' : '';
       if (qrFor !== d.spa_code && window.qrcode) {
         qrFor = d.spa_code;
-        const q = qrcode(0, 'M'); q.addData(APP_URL + '?spa=' + encodeURIComponent(d.spa_code)); q.make();
+        const q = qrcode(0, 'M'); q.addData(APP_URL + '?clinic=' + encodeURIComponent(d.spa_code)); q.make();
         qr.replaceChildren(h('h3', {}, 'Ứng dụng khách hàng'), h('img', { src: q.createDataURL(8, 2), alt: 'Mã QR cài app' }),
           h('p', {}, h('b', {}, 'Quét bằng camera điện thoại'), h('br'), 'để cài app: xem lịch hẹn, đặt lịch, gói dịch vụ'));
       }

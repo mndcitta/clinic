@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.50';
+const APP_VERSION = 'Clinic 0.51';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -122,12 +122,13 @@ function guessName() {
   return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Điện thoại Android' : /Windows/.test(ua) ? 'Máy tính Windows' : /Mac/.test(ua) ? 'Máy Mac' : 'Thiết bị';
 }
 // Địa chỉ app (mã QR cài app / mã ghép dạng link) và mã spa mặc định: khách đưa mã cho lễ tân quét thì app
-// chưa biết spa nào -> lấy ?spa= trên link cài, hoặc mã spa này (app này là app riêng của MND Citta)
-const APP_URL = 'https://chuoique.github.io/spa-connect/';
+// chưa biết spa nào -> lấy ?clinic= (link cũ: ?spa=) trên link cài, hoặc mã này (app này là app riêng của MND Citta)
+// Địa chỉ cũ chuoique.github.io/spa-connect tự chuyển sang đây (mang theo ghép máy, xem index.html)
+const APP_URL = 'https://mndcitta.github.io/clinic/';
 const DEFAULT_SPA = 'WWYZFK';
 const URLQ = new URLSearchParams(location.search);
 function defaultSpa() {
-  const q = (URLQ.get('spa') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const q = (URLQ.get('clinic') || URLQ.get('spa') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (q.length === 6) { try { localStorage.setItem('spa-mac-dinh', q); } catch {} return q; }
   try { const s = localStorage.getItem('spa-mac-dinh'); if (s && s.length === 6) return s; } catch {}
   return DEFAULT_SPA;
@@ -253,7 +254,7 @@ function appConnect(c) {
 // Mã QR cài app (in dán ở quầy): mở app trên điện thoại khách
 function installQR() {
   const sp = (Conn.identity() || {}).spa;
-  const url = APP_URL + (sp ? '?spa=' + sp : '');
+  const url = APP_URL + (sp ? '?clinic=' + sp : '');
   sheet('QR cài app', h('div', { style: 'display:grid;gap:10px;justify-items:center;text-align:center' },
     h('div', { class: 'print-area', style: 'display:grid;gap:8px;justify-items:center;text-align:center;padding:12px' },
       LOGO(), h('b', {}, 'Quét để cài app MND Citta'), h('div', { class: 'qr' }, qrImg(url)),
