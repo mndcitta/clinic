@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.61';
+const APP_VERSION = 'Clinic 0.62';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1813,7 +1813,7 @@ function videoField(b) {
   };
   return h('div', { style: 'display:grid;gap:8px' },
     h('b', {}, '🎬 Video giới thiệu dịch vụ'),
-    h('div', { class: 'small muted' }, 'Phát lần lượt trong vùng dưới "Bác sĩ & nhân viên" (chạm để phóng to, chạm 2 lần để ghim). Nên dùng MP4 (H.264), 720p hoặc 1080p, dưới 100 MB mỗi video.'),
+    h('div', { class: 'small muted' }, 'Vùng dưới "Bác sĩ & nhân viên" hiện ảnh đại diện có nút ▶ (đổi video mỗi 20 giây). Khách chạm vào: phóng to và phát lần lượt các video, hết 1 vòng tự thu nhỏ; chạm 2 lần: ghim, phát mãi. Nên dùng MP4 (H.264), 720p hoặc 1080p, dưới 100 MB mỗi video.'),
     box, h('div', { class: 'row', style: 'align-items:center;gap:12px' }, addBtn, fileIn,
       h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, snd, h('span', {}, 'Phát có tiếng'))),
     prog);

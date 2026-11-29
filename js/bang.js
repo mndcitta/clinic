@@ -82,6 +82,10 @@ window.Bang = (function () {
 .bang .b-vid .vt{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:1.2em .9em .5em;color:#fff;font-size:.9em;
   background:linear-gradient(transparent,rgba(0,0,0,.65));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .bang .b-vid .vt:empty{display:none}
+.bang .b-vid .play{position:absolute;left:50%;top:50%;width:4.4em;height:3.1em;transform:translate(-50%,-50%);z-index:3;border-radius:.85em;
+  background:rgba(230,33,23,.92);box-shadow:0 .25em .9em rgba(0,0,0,.45);pointer-events:none}
+.bang .b-vid .play::after{content:'';position:absolute;left:50%;top:50%;transform:translate(-38%,-50%);
+  border-style:solid;border-width:.78em 0 .78em 1.35em;border-color:transparent transparent transparent #fff}
 .bang .b-vid .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:2.5em 1em 1em;color:#bbb}
 .bang .b-card.big.b-vid h3{font-size:.55em}
 .bang .b-card.big.b-vid .vt{font-size:.5em}
@@ -189,11 +193,14 @@ window.Bang = (function () {
     const staffL = h('ul'), qr = h('div', { class: 'b-card b-qr' }), wxBox = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0' });
     const T = {};   // tiêu đề các vùng (đổi theo ngôn ngữ)
     const head = (k, ...extra) => (T[k] = h('span', {}), h('h3', {}, ...extra.slice(0, 1), T[k], ...extra.slice(1)));
-    // Video giới thiệu dịch vụ: phát lần lượt, hết vòng quay lại video đầu. Giữ 1 thẻ <video> suốt (vẽ lại không làm giật video).
-    const vid = h('video', { muted: '', playsinline: '', autoplay: '', preload: 'auto' }), vTitle = h('div', { class: 'vt' }), vEmpty = h('div', { class: 'empty' });
+    // Video giới thiệu dịch vụ. Ô nhỏ: ảnh đại diện (1 khung hình của video) + nút ▶, đổi video mỗi 20 giây.
+    // Chạm phóng to: phát lần lượt các video; hết 1 vòng thì tự trở về ô nhỏ (ghim = phát mãi).
+    // Giữ 1 thẻ <video> suốt (vẽ lại màn hình không làm giật video).
+    const vid = h('video', { muted: '', playsinline: '', preload: 'metadata' }), vTitle = h('div', { class: 'vt' }), vEmpty = h('div', { class: 'empty' });
+    const vBtn = h('div', { class: 'play' });
     vid.muted = true;
     const vHead = head('video'), vidCard = h('div', { class: 'b-card b-grow b-vid' }, vHead, vEmpty);
-    let vids = [], vIdx = 0, vKey = null, vFail = 0;
+    let vids = [], vIdx = 0, vKey = null, vFail = 0, vBig = null, vStart = 0;
     const main = h('div', { class: 'b-main' },
       h('div', { class: 'b-col main' },
         h('div', { class: 'b-card b-grow' }, head('serving', h('span', { class: 'dot' }), nServe), serve),
@@ -219,7 +226,8 @@ window.Bang = (function () {
     const zoom = (card, pin) => {
       zoomed = card; card.classList.add('big'); card.classList.toggle('pin', !!pin); main.classList.add('zoom');
       clearTimeout(zoomTimer);
-      if (!pin) zoomTimer = setTimeout(() => { unzoom(); redraw(); }, 120000);
+      // vùng video: không hẹn 2 phút (video có thể dài hơn) - tự trở về khi phát hết 1 vòng
+      if (!pin && card !== vidCard) zoomTimer = setTimeout(() => { unzoom(); redraw(); }, 120000);
     };
     main.addEventListener('click', e => {
       const card = e.target.closest('.b-card');
@@ -294,40 +302,65 @@ window.Bang = (function () {
       }
       if (place !== d.place) { place = d.place; loadWx(); }
     }
-    function vPlay() {
-      const v = vids[vIdx];
-      vTitle.textContent = v.t || '';
-      vid.loop = vids.length === 1;
-      if (vid.getAttribute('src') !== v.u) vid.setAttribute('src', v.u); else vid.currentTime = 0;
+    const vSrc = v => { vTitle.textContent = v.t || ''; if (vid.getAttribute('src') !== v.u) { vid.setAttribute('src', v.u); return true; } return false; };
+    function vPlay() {                     // phóng to: phát từ đầu
+      if (!vSrc(vids[vIdx])) vid.currentTime = 0;
+      vid.loop = vids.length === 1 && zoomed === vidCard && vidCard.classList.contains('pin');
       const p = vid.play(); if (p && p.catch) p.catch(() => {});
     }
-    vid.addEventListener('ended', () => { if (vids.length > 1) { vIdx = (vIdx + 1) % vids.length; vPlay(); } });
+    function vPoster() {                   // ô nhỏ: dừng ở 1 khung hình (giây thứ 3, video ngắn thì 20%) làm ảnh đại diện
+      vid.pause(); vid.loop = false;
+      vSrc(vids[vIdx]);
+      const seek = () => { try { vid.currentTime = Math.min(3, (vid.duration || 5) * 0.2); } catch (e) {} };
+      if (vid.readyState >= 1) seek(); else vid.addEventListener('loadedmetadata', seek, { once: true });
+    }
+    // đổi chế độ khi phóng to / thu nhỏ (gọi mỗi lần vẽ lại)
+    function vMode() {
+      const big = zoomed === vidCard;
+      vBtn.hidden = big;
+      if (big) vid.loop = vids.length === 1 && vidCard.classList.contains('pin');   // chạm đúp sau khi đã phóng to
+      if (!vids.length || big === vBig) return;
+      vBig = big;
+      if (big) { vStart = vIdx; vPlay(); } else vPoster();
+    }
+    vid.addEventListener('ended', () => {
+      if (!vBig) return;
+      vIdx = (vIdx + 1) % vids.length;
+      // hết 1 vòng (về video bắt đầu) mà không ghim -> trở về ô nhỏ
+      if (vIdx === vStart && !vidCard.classList.contains('pin')) { unzoom(); redraw(); return; }
+      vPlay();
+    });
     vid.addEventListener('playing', () => { vFail = 0; });
+    // ô nhỏ: đổi ảnh đại diện sang video kế tiếp mỗi 20 giây
+    const vRot = setInterval(() => { if (vBig === false && vids.length > 1) { vIdx = (vIdx + 1) % vids.length; vPoster(); } }, 20000);
     // video hỏng / chưa phát được: 3 giây sau thử video kế tiếp (thử hết 3 vòng thì thôi, chờ danh sách đổi)
     vid.addEventListener('error', () => {
       if (!vids.length || ++vFail > vids.length * 3) return;
-      setTimeout(() => { if (vids.length) { vIdx = (vIdx + 1) % vids.length; vPlay(); } }, 3000);
+      setTimeout(() => { if (vids.length) { vIdx = (vIdx + 1) % vids.length; if (vBig) vPlay(); else vPoster(); } }, 3000);
     });
     // opt.videos: chỉ màn hình trên chính máy chủ (bang.html) mới phát được; app quản trị chỉ hiện ghi chú
     function setVideos(d) {
       vid.muted = !(d.vsound && opt.videos);
       const list = opt.videos ? (d.videos || []) : [];
       const key = list.map(v => v.u + '|' + v.t).join(',') + '#' + (d.videos || []).length;
-      if (key === vKey) return;
-      vKey = key; vFail = 0;
-      if (!list.length) {
-        if (vids.length) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
-        vids = [];
-        vEmpty.textContent = !opt.videos && (d.videos || []).length ? t('vidHere') : t('noVid');
-        vidCard.replaceChildren(vHead, vEmpty);
-        return;
+      if (key !== vKey) {
+        vKey = key; vFail = 0;
+        if (!list.length) {
+          if (vids.length) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
+          vids = []; vBig = null;
+          vEmpty.textContent = !opt.videos && (d.videos || []).length ? t('vidHere') : t('noVid');
+          vidCard.replaceChildren(vHead, vEmpty);
+          return;
+        }
+        const cur = vids[vIdx];
+        vids = list;
+        const keep = cur ? vids.findIndex(v => v.u === cur.u) : -1;   // video đang phát còn trong danh sách -> phát tiếp, không tua lại
+        if (!vidCard.contains(vid)) vidCard.replaceChildren(vHead, vid, vBtn, vTitle);
+        if (keep >= 0) { vIdx = keep; vTitle.textContent = vids[keep].t || ''; }
+        else { vIdx = 0; vBig = null; }   // video đang hiện đã bị bỏ -> chọn lại
+        if (vStart >= vids.length) vStart = 0;
       }
-      const cur = vids[vIdx];
-      vids = list;
-      const keep = cur ? vids.findIndex(v => v.u === cur.u) : -1;   // video đang phát còn trong danh sách -> phát tiếp, không tua lại
-      if (!vidCard.contains(vid)) vidCard.replaceChildren(vHead, vid, vTitle);
-      if (keep >= 0) { vIdx = keep; vTitle.textContent = vids[keep].t || ''; vid.loop = vids.length === 1; if (vid.paused) vid.play().catch(() => {}); }
-      else { vIdx = 0; vPlay(); }
+      vMode();
     }
     async function loadWx() {
       wxData = place ? await weather(place) : null;
@@ -380,7 +413,7 @@ window.Bang = (function () {
     applyTheme(box, logo, opt.theme);
     tick(); refresh();
     const t1 = setInterval(tick, 1000), t2 = setInterval(refresh, opt.every || 15000), t3 = setInterval(() => { if (place) loadWx(); }, 30 * 60000);
-    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearTimeout(zoomTimer); box.remove(); }, get data() { return last; },
+    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(vRot); clearTimeout(zoomTimer); vid.pause(); box.remove(); }, get data() { return last; },
       setTheme(k) { opt.theme = k; applyTheme(box, logo, k); } };
   }
   return { mount, weather, mask, THEMES, LANGS };
