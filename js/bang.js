@@ -9,19 +9,26 @@ window.Bang = (function () {
   position:fixed;inset:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Noto Sans",sans-serif;
   font-size:clamp(13px,2.25vh,34px);display:grid;grid-template-rows:auto 1fr;overflow:hidden;z-index:9000}
 .bang *{box-sizing:border-box}
-.bang .b-top{display:flex;align-items:center;gap:1.4em;padding:.7em 1.6em;border-bottom:2px solid var(--gold2);background:var(--card)}
-.bang .b-logo{height:3.6em;width:auto}
-.bang .b-name{font-size:1.7em;font-weight:600;color:var(--gold);letter-spacing:.02em;line-height:1.2}
-.bang .b-clock{margin-left:auto;text-align:right;line-height:1.1}
-.bang .b-dt{display:flex;align-items:baseline;gap:.6em;justify-content:flex-end;white-space:nowrap}
-.bang .b-date{color:var(--muted);font-size:1.35em}
-.bang .b-time{font-size:2.6em;font-weight:400;font-variant-numeric:tabular-nums;color:var(--ink)}
+.bang .b-top{display:flex;align-items:center;gap:1em;padding:.45em 1.2em;border-bottom:2px solid var(--gold2);background:var(--card);min-width:0;overflow:hidden}
+.bang .b-logo{height:3.4em;width:auto;flex:none}
+.bang .b-name{font-size:2.9em;font-weight:600;color:var(--gold);letter-spacing:.01em;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.bang .b-clock{margin-left:auto;text-align:right;line-height:1.1;flex:none}
+.bang .b-dt{display:flex;align-items:baseline;gap:.45em;justify-content:flex-end;white-space:nowrap}
+.bang .b-date{color:var(--muted);font-size:2.2em}
+.bang .b-time{font-size:2.9em;font-weight:500;font-variant-numeric:tabular-nums;color:var(--ink)}
 .bang .b-off{color:#b3261e;font-size:.8em}
 .bang .b-main{display:grid;grid-template-columns:2.1fr 1fr 1fr;gap:1.1em;padding:1.1em 1.4em;min-height:0;position:relative}
 .bang .b-main .b-card{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .bang .b-main.zoom .b-card:not(.big){visibility:hidden}
 .bang .b-card.big{position:absolute;inset:.55em .7em;z-index:5;font-size:2em}
-.bang .b-card.big.b-wxc{font-size:1.45em}
+.bang .b-card.big.b-wxc{font-size:2em}
+.bang .b-card.big .b-wnow .ic{font-size:2.2em}
+.bang .b-card.big .b-wnow .tp{font-size:2em}
+.bang .b-card.big .b-wnow .ds{font-size:1.3em}
+.bang .b-card.big .b-wtop{flex-direction:column;align-items:stretch;gap:.4em}
+.bang .b-card.big .b-whours{font-size:.8em}
+.bang .b-card.big .b-week{font-size:.8em;margin-top:.4em}
+.bang .b-card.big .b-week .ic{font-size:1.6em}
 .bang .b-card.big .b-serve{grid-template-columns:repeat(auto-fill,minmax(12em,1fr))}
 .bang .b-card.big.b-qr{justify-content:center}
 .bang .b-card.big.b-qr img{width:auto;height:min(58vh,100%);max-width:100%}
@@ -59,6 +66,7 @@ window.Bang = (function () {
 .bang .b-wnow .ic{font-size:2.6em;line-height:1}
 .bang .b-wnow .tp{font-size:2.2em;font-weight:300}
 .bang .b-wnow .ds{color:var(--muted);font-size:.9em;line-height:1.3}
+.bang .b-wnow .ds b{color:var(--ink)}
 .bang .b-wdays{display:grid;grid-template-columns:repeat(3,1fr);gap:.4em;margin-top:.6em;text-align:center}
 .bang .b-wdays>div{background:var(--card2);border-radius:.5em;padding:.35em .2em;font-size:.88em}
 .bang .b-wdays .ic{font-size:1.6em;display:block;line-height:1.3}
