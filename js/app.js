@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.65';
+const APP_VERSION = 'Clinic 0.66';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -425,6 +425,9 @@ function myBranch() {
   return l.some(b => b.id === v) ? v : '';
 }
 function setMyBranch(id) { try { localStorage.setItem('spa-chi-nhanh', id || ''); } catch (e) {} }
+// nhân viên làm ở chi nhánh br? (u.branches trống = mọi chi nhánh; br trống = không lọc)
+const atBranch = (u, br) => !br || branches().length < 2 || !u.branches || !String(u.branches).split(',').filter(id => branches().some(b => b.id === id)).length ||
+  String(u.branches).split(',').includes(br);
 function branchSelect(cur, allLabel) {
   return h('select', {}, h('option', { value: '' }, allLabel), branches().map(b => h('option', { value: b.id, selected: b.id === cur }, b.name)));
 }
@@ -447,7 +450,7 @@ async function vAppts(el, mineOnly) {
   const multi = branches().length > 1, br = multi ? (apptBranch == null ? myBranch() : apptBranch) : '';
   const list = br ? all.filter(a => !a.branch || a.branch === br) : all;
   const staffSel = !mineOnly && h('select', { onchange: e => { apptStaff = e.target.value; go(S.view); } },
-    h('option', { value: '' }, 'Tất cả nhân viên'), S.staff.filter(u => u.role !== 'customer').map(u => h('option', { value: u.id, selected: u.id === apptStaff }, u.display_name || u.username)));
+    h('option', { value: '' }, 'Tất cả nhân viên'), S.staff.filter(u => u.role !== 'customer' && (atBranch(u, br) || u.id === apptStaff)).map(u => h('option', { value: u.id, selected: u.id === apptStaff }, u.display_name || u.username)));
   const brSel = multi && branchSelect(br, 'Tất cả chi nhánh');
   if (brSel) brSel.onchange = () => { apptBranch = brSel.value; if (brSel.value) setMyBranch(brSel.value); go(S.view); };   // chọn 1 chi nhánh = máy này thuộc chi nhánh đó
   const nav = h('div', { class: 'row between' },
@@ -493,7 +496,8 @@ async function vAppts(el, mineOnly) {
 // Lời nhắn hiện trong app của khách.
 function answerSheet(a) {
   const d = h('input', { type: 'date', value: dateVal(a.start_at) }), t = h('input', { type: 'time', value: hm(a.start_at), step: 300 });
-  const st = combo(S.staff.filter(u => (u.role === 'technician' || RANK[u.role]) && u.active), u => u.display_name || u.username, a.staff_id, 'Gõ tên kỹ thuật viên');
+  const st = combo(S.staff.filter(u => (u.role === 'technician' || RANK[u.role]) && u.active && (atBranch(u, a.branch) || u.id === a.staff_id)),
+    u => u.display_name || u.username, a.staff_id, 'Gõ tên kỹ thuật viên');
   const reply = h('textarea', { placeholder: 'Lời nhắn cho khách (không bắt buộc). VD: Hẹn gặp chị lúc 15:00, nhớ đến sớm 10 phút ạ' });
   const same = h('div', { class: 'list' });
   const dur = (a.duration_min || 60) * 60000;
@@ -664,10 +668,18 @@ function apptSheet(a) {
   const d = h('input', { type: 'date', value: dateVal(a.start_at || Date.now()) });
   const t = h('input', { type: 'time', value: hm(a.start_at || Date.now()), step: 300 });
   const sv = combo(S.services, s => `${s.name} · ${s.duration_min} phút · ${money(s.price)}`, a.service_id, 'Gõ tên dịch vụ…');
-  const st = combo(S.staff.filter(u => (u.role === 'technician' || RANK[u.role]) && u.active), u => u.display_name || u.username, a.staff_id, 'Gõ tên kỹ thuật viên (để trống: chưa phân công)');
   const note = h('textarea', { value: a.note || '' });
   // chi nhánh: lịch mới lấy chi nhánh của máy này; từ 2 chi nhánh thì hiện ô chọn
   const brSel = branchSelect(isNew ? myBranch() : (a.branch || ''), '— Chọn chi nhánh —');
+  // kỹ thuật viên: chỉ người làm ở chi nhánh đang chọn (người đã xếp sẵn vẫn giữ)
+  const techs = br => S.staff.filter(u => (u.role === 'technician' || RANK[u.role]) && u.active && (atBranch(u, br) || u.id === a.staff_id));
+  const mkSt = (br, val) => combo(techs(br), u => u.display_name || u.username, val, 'Gõ tên kỹ thuật viên (để trống: chưa phân công)');
+  let st = mkSt(brSel.value, a.staff_id);
+  const stBox = h('div', {}, field('Kỹ thuật viên', st));
+  brSel.addEventListener('change', () => {
+    const keep = techs(brSel.value).some(u => u.id === st.value) ? st.value : null;
+    st = mkSt(brSel.value, keep); stBox.replaceChildren(field('Kỹ thuật viên', st));
+  });
   const btn = h('button', { class: 'btn' }, isNew ? 'Thêm lịch hẹn' : 'Lưu');
   let close;
   const save = force => {
@@ -685,7 +697,7 @@ function apptSheet(a) {
     field('Khách', customerPicker(cust, c => { cust = c; })),
     h('div', { class: 'row' }, h('div', { class: 'grow' }, field('Ngày', d)), h('div', { class: 'grow' }, field('Giờ', t))),
     branches().length > 1 && field('Chi nhánh', brSel),
-    field('Dịch vụ', sv), field('Kỹ thuật viên', st), field('Ghi chú', note)), btn);
+    field('Dịch vụ', sv), stBox, field('Ghi chú', note)), btn);
 }
 
 // ---------- khách hàng ----------
@@ -1111,7 +1123,13 @@ function staffEdit(u) {
     staff_code: h('input', { value: u.staff_code || '', placeholder: 'VD: NB015' }), title: h('input', { value: u.title || '', placeholder: 'Bác sĩ, KTV, Lễ tân…' }),
     active: h('select', {}, h('option', { value: 1, selected: u.active !== 0 }, 'Đang hoạt động'), h('option', { value: 0, selected: u.active === 0 }, 'Khóa tài khoản')) };
   const custBox = h('div', {}, field('Gắn với hồ sơ khách', customerPicker(null, c => { cust = c; })));
-  const sync = () => { custBox.style.display = f.role.value === 'customer' ? '' : 'none'; };
+  // làm ở chi nhánh nào (từ 2 chi nhánh): không tích = mọi chi nhánh. Đặt lịch ở chi nhánh nào chỉ hiện người của chi nhánh đó.
+  const ub = String(u.branches || '').split(',').filter(Boolean);
+  const brChecks = branches().map(b => ({ id: b.id, cb: h('input', { type: 'checkbox', checked: ub.includes(b.id), style: 'width:18px;height:18px;margin:0' }), name: b.name }));
+  const brBox = branches().length > 1 ? h('div', { style: 'display:grid;gap:4px' }, h('span', {}, 'Làm việc ở chi nhánh'),
+    brChecks.map(x => h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, x.cb, h('span', {}, x.name))),
+    h('span', { class: 'small muted' }, 'Không tích ô nào = làm ở mọi chi nhánh.')) : null;
+  const sync = () => { custBox.style.display = f.role.value === 'customer' ? '' : 'none'; if (brBox) brBox.style.display = f.role.value === 'customer' ? 'none' : ''; };
   f.role.onchange = sync; sync();
   const btn = h('button', { class: 'btn' }, 'Lưu');
   let close;
@@ -1120,11 +1138,15 @@ function staffEdit(u) {
       staff_code: f.staff_code.value.trim() || null, title: f.title.value.trim() || null };
     if (f.password.value) a.password = f.password.value;
     if (a.role === 'customer' && cust) a.customer_id = cust.id;
+    if (brBox && a.role !== 'customer') {   // giữ mã chi nhánh đã bỏ (nếu có), chỉ đổi các chi nhánh đang dùng
+      const keep = ub.filter(id => !branches().some(b => b.id === id));
+      a.branches = [...keep, ...brChecks.filter(x => x.cb.checked).map(x => x.id)].join(',');
+    }
     if (!isNew) a.id = u.id;
     busy(btn, api('staff.save', a).then(() => { toast('Đã lưu'); close(); loadCaches(); go('staff'); }).catch(() => {}));
   };
   close = sheet(isNew ? 'Tài khoản mới' : 'Sửa tài khoản', h('div', { style: 'display:grid;gap:10px' },
-    field('Tên đăng nhập', f.username), field('Tên hiển thị', f.display_name), field('Vai trò', f.role), custBox,
+    field('Tên đăng nhập', f.username), field('Tên hiển thị', f.display_name), field('Vai trò', f.role), custBox, brBox,
     h('div', { class: 'row' }, h('div', { class: 'grow' }, field('Mã NV', f.staff_code)), h('div', { class: 'grow' }, field('Chức vụ', f.title))),
     field('Điện thoại', f.phone), field(isNew ? 'Mật khẩu (ít nhất 6 ký tự)' : 'Mật khẩu mới', f.password), field('Trạng thái', f.active)),
     [btn, !isNew && u.id !== S.me.id && h('button', { class: 'btn bad', onclick: () => { if (window.confirm(T('Xóa tài khoản này?'))) api('staff.delete', { id: u.id }).then(() => { close(); go('staff'); }).catch(() => {}); } }, 'Xóa')]);
