@@ -1,5 +1,5 @@
 // MÀN HÌNH THÔNG TIN (treo ở quầy / phòng chờ): đang phục vụ, đang chờ, sắp tới, đội ngũ,
-// QR cài app, thời tiết hôm nay + 3 ngày tới, nhân viên được thưởng hôm qua.
+// QR cài app, thời tiết, nhân viên được thưởng hôm qua. Chạm 1 vùng: phóng to; chạm lại: trở về.
 // Dùng chung cho: bang.html (trình duyệt toàn màn hình trên máy chủ phụ) và app của quản trị (nút "Xem màn hình").
 window.Bang = (function () {
   'use strict';
@@ -11,18 +11,20 @@ window.Bang = (function () {
 .bang *{box-sizing:border-box}
 .bang .b-top{display:flex;align-items:center;gap:1.4em;padding:.7em 1.6em;border-bottom:2px solid var(--gold2);background:var(--card)}
 .bang .b-logo{height:3.6em;width:auto}
-.bang .b-name{font-size:1.5em;font-weight:600;color:var(--gold);letter-spacing:.02em;line-height:1.2}
-.bang .b-name small{display:block;font-size:.55em;color:var(--muted);font-weight:400;letter-spacing:.08em;text-transform:uppercase}
+.bang .b-name{font-size:1.7em;font-weight:600;color:var(--gold);letter-spacing:.02em;line-height:1.2}
 .bang .b-clock{margin-left:auto;text-align:right;line-height:1.1}
-.bang .b-time{font-size:2.6em;font-weight:300;font-variant-numeric:tabular-nums;color:var(--ink)}
-.bang .b-date{color:var(--muted);font-size:.95em}
+.bang .b-dt{display:flex;align-items:baseline;gap:.6em;justify-content:flex-end;white-space:nowrap}
+.bang .b-date{color:var(--muted);font-size:1.35em}
+.bang .b-time{font-size:2.6em;font-weight:400;font-variant-numeric:tabular-nums;color:var(--ink)}
 .bang .b-off{color:#b3261e;font-size:.8em}
 .bang .b-main{display:grid;grid-template-columns:2.1fr 1fr 1fr;gap:1.1em;padding:1.1em 1.4em;min-height:0;position:relative}
 .bang .b-main .b-card{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.bang .b-card.big{position:absolute;inset:1.1em 1.4em;z-index:5;font-size:1.45em;box-shadow:0 .4em 2em rgba(0,0,0,.25)}
+.bang .b-main.zoom .b-card:not(.big){visibility:hidden}
+.bang .b-card.big{position:absolute;inset:.55em .7em;z-index:5;font-size:2em}
+.bang .b-card.big.b-wxc{font-size:1.45em}
+.bang .b-card.big .b-serve{grid-template-columns:repeat(auto-fill,minmax(12em,1fr))}
 .bang .b-card.big.b-qr{justify-content:center}
-.bang .b-card.big.b-qr img{width:auto;height:min(60vh,100%);max-width:100%}
-.bang .b-card.big .b-wdays{gap:.8em}
+.bang .b-card.big.b-qr img{width:auto;height:min(58vh,100%);max-width:100%}
 .bang .b-col{display:flex;flex-direction:column;gap:1.1em;min-height:0;min-width:0}
 .bang .b-card{background:var(--card);border:1px solid var(--line);border-radius:.8em;padding:.8em 1em;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .bang .b-grow{flex:1 1 0}
@@ -30,7 +32,7 @@ window.Bang = (function () {
 .bang h3 .n{margin-left:auto;background:var(--gold);color:var(--on);border-radius:1em;padding:.05em .6em;font-size:.95em;letter-spacing:0}
 .bang .dot{width:.6em;height:.6em;border-radius:50%;display:inline-block;background:var(--live);box-shadow:0 0 0 .25em rgba(47,125,91,.15)}
 .bang .dot.w{background:var(--wait);box-shadow:0 0 0 .25em rgba(183,121,31,.15)}
-.bang .b-serve{display:grid;grid-template-columns:repeat(auto-fill,minmax(14em,1fr));gap:.7em;align-content:start;overflow:hidden}
+.bang .b-serve{display:grid;grid-template-columns:repeat(auto-fill,minmax(14em,1fr));gap:.7em;align-content:start;overflow:hidden;flex:1 1 0;min-height:0}
 .bang .b-s{border:1px solid var(--line);border-left:.3em solid var(--live);border-radius:.6em;padding:.55em .8em;background:var(--card2)}
 .bang .b-s .c{font-size:1.25em;font-weight:600}
 .bang .b-s .sv{color:var(--ink);margin:.1em 0 .25em}
@@ -38,7 +40,6 @@ window.Bang = (function () {
 .bang .b-s .t{float:right;color:var(--live);font-weight:600;font-variant-numeric:tabular-nums}
 .bang .b-two{display:grid;grid-template-columns:1fr 1fr;gap:1.1em;min-height:0;flex:1 1 0}
 .bang ul{list-style:none;margin:0;padding:0;overflow:hidden;flex:1 1 0;min-height:0}
-.bang .b-serve{flex:1 1 0;min-height:0}
 .bang li{display:flex;gap:.7em;align-items:baseline;padding:.42em 0;border-bottom:1px dashed var(--line)}
 .bang li:last-child{border-bottom:0}
 .bang li .tm{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:600;min-width:3em}
@@ -51,7 +52,7 @@ window.Bang = (function () {
 .bang .b-staff .st.busy{background:rgba(47,125,91,.12);color:var(--live)}
 .bang .b-staff .st.prep{background:rgba(183,121,31,.14);color:var(--wait)}
 .bang .b-qr{align-items:center;text-align:center}
-.bang .b-qr img{width:min(100%,13em);height:auto;image-rendering:pixelated;margin:.2em auto .4em;display:block}
+.bang .b-qr img{width:min(100%,13em);height:auto;image-rendering:pixelated;margin:.2em auto .4em;display:block;border-radius:.4em}
 .bang .b-qr p{margin:0;color:var(--muted);font-size:.9em;line-height:1.35}
 .bang .b-qr p b{color:var(--ink)}
 .bang .b-wnow{display:flex;align-items:center;gap:.6em}
@@ -59,13 +60,21 @@ window.Bang = (function () {
 .bang .b-wnow .tp{font-size:2.2em;font-weight:300}
 .bang .b-wnow .ds{color:var(--muted);font-size:.9em;line-height:1.3}
 .bang .b-wdays{display:grid;grid-template-columns:repeat(3,1fr);gap:.4em;margin-top:.6em;text-align:center}
-.bang .b-wdays div{background:var(--card2);border-radius:.5em;padding:.35em .2em;font-size:.88em}
+.bang .b-wdays>div{background:var(--card2);border-radius:.5em;padding:.35em .2em;font-size:.88em}
 .bang .b-wdays .ic{font-size:1.6em;display:block;line-height:1.3}
-.bang .b-wdays .rn{color:var(--rain);font-size:.85em}
-.bang .b-qr img{border-radius:.4em}
+.bang .rn{color:var(--rain);font-size:.85em}
+.bang .b-wtop{display:flex;align-items:center;gap:1.2em;flex-wrap:wrap}
+.bang .b-whours{display:grid;grid-template-columns:repeat(6,1fr);gap:.4em;flex:1;min-width:0;text-align:center}
+.bang .b-whours>div{background:var(--card2);border-radius:.5em;padding:.3em .2em}
+.bang .b-whours .ic{font-size:1.5em;display:block;line-height:1.3}
+.bang .b-whours b{color:var(--gold)}
+.bang .b-week{grid-template-columns:repeat(6,1fr);margin-top:.9em;flex:1}
+.bang .b-week>div{display:flex;flex-direction:column;justify-content:center;gap:.15em}
+.bang .b-week .ic{font-size:2.2em}
+.bang .b-week .wd{color:var(--muted);font-size:.85em}
 .bang .b-bonus li .star{color:var(--gold2)}
 .bang .b-bonus li .k{margin-left:auto;color:var(--muted);font-size:.85em;white-space:nowrap}
-.bang .b-x{position:absolute;bottom:.5em;right:.5em;border:0;background:var(--line);color:var(--ink);border-radius:50%;width:2.2em;height:2.2em;font-size:1em;cursor:pointer}
+.bang .b-x{position:absolute;bottom:.5em;right:.5em;border:0;background:var(--line);color:var(--ink);border-radius:50%;width:2.2em;height:2.2em;font-size:1em;cursor:pointer;z-index:9}
 @media (max-aspect-ratio:1/1){.bang{font-size:clamp(11px,1.3vh,26px)}.bang .b-main{grid-template-columns:1fr 1fr}.bang .b-col.main{grid-column:1/-1}}
 `;
   // Giao diện màn hình phụ (quản trị chọn trong app: Màn hình phụ → Giao diện). dark: dùng logo chữ MND nền trong suốt.
@@ -86,6 +95,30 @@ window.Bang = (function () {
     const src = t.dark ? 'logo-mnd.png' : 'logo.png';
     if (logo.getAttribute('src') !== src) logo.setAttribute('src', src);
   };
+
+  // ---------- ngôn ngữ màn hình (quản trị chọn: Tiếng Việt / English) ----------
+  const LANGS = { vi: 'Tiếng Việt', en: 'English' };
+  const TX = {
+    vi: { welcome: 'Chào mừng quý khách', serving: 'Đang phục vụ', waiting: 'Đang chờ', upcoming: 'Sắp tới', staff: 'Bác sĩ & nhân viên',
+      bonus: '★ Được thưởng hôm qua', app: 'Ứng dụng khách hàng', scan: 'Quét bằng camera điện thoại', scan2: 'để cài app: xem lịch hẹn, đặt lịch, gói dịch vụ',
+      weather: 'Thời tiết', noServe: 'Chưa có khách đang làm dịch vụ', noWait: 'Không có khách chờ', noUp: 'Chưa có lịch trong 2 giờ tới',
+      noStaff: 'Chưa có ca đang làm', none: 'Chưa có', busy: 'Đang làm', prep: 'Chuẩn bị', times: n => `${n} lượt`, more: n => `+ ${n} nữa`,
+      left: n => `còn ${n}′`, dr: 'BS', guest: 'Khách', service: 'Dịch vụ', off: 'Màn hình đang tắt trong cài đặt', lost: 'Mất kết nối máy chủ - đang thử lại…',
+      noPlace: 'Chưa chọn nơi xem thời tiết (quản trị: Hệ thống → Màn hình phụ)', noWx: 'Chưa lấy được thời tiết (cần Internet)',
+      hum: 'ẩm', today: 'Hôm nay', next: 'Các giờ tới', week: '6 ngày tới',
+      dow: ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'], dow3: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] },
+    en: { welcome: 'Welcome', serving: 'In service', waiting: 'Waiting', upcoming: 'Coming up', staff: 'Doctors & staff',
+      bonus: '★ Rewarded yesterday', app: 'Client app', scan: 'Scan with your phone camera', scan2: 'to install the app: bookings, appointments, packages',
+      weather: 'Weather', noServe: 'No clients in service', noWait: 'No one waiting', noUp: 'No bookings in the next 2 hours',
+      noStaff: 'No one on duty yet', none: 'None yet', busy: 'Busy', prep: 'Getting ready', times: n => `${n} ${n === 1 ? 'time' : 'times'}`, more: n => `+ ${n} more`,
+      left: n => `${n}′ left`, dr: 'Dr.', guest: 'Guest', service: 'Service', off: 'Screen is switched off in settings', lost: 'Server connection lost - retrying…',
+      noPlace: 'No weather location set (admin: System → Secondary screens)', noWx: 'Weather not available (needs Internet)',
+      hum: 'humidity', today: 'Today', next: 'Next hours', week: 'Next 6 days',
+      dow: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], dow3: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] },
+  };
+  let lang = 'vi';
+  const t = k => (TX[lang] || TX.vi)[k];
+
   const h = (tag, attrs, ...kids) => {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs || {})) {
@@ -98,164 +131,197 @@ window.Bang = (function () {
   // Tên khách trên màn hình chung: chỉ hiện đủ tên gọi, họ + tên đệm viết tắt ("Nguyễn Thị Lan" -> "N. T. Lan")
   const mask = n => {
     const w = String(n || '').trim().split(/\s+/).filter(Boolean);
-    if (!w.length) return 'Khách';
+    if (!w.length) return t('guest');
     return w.length === 1 ? w[0] : w.slice(0, -1).map(x => x[0].toLocaleUpperCase('vi') + '.').join(' ') + ' ' + w[w.length - 1];
   };
-  const hm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  const DOW = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
-  const DOW3 = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const pad = n => String(n).padStart(2, '0');
+  const hm = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const who = (staff, title) => staff ? (title ? `${title} ${staff}` : staff) : '';
 
   // ---------- thời tiết (Open-Meteo, miễn phí, không cần khóa) ----------
-  const WX = [[0, '☀️', 'Trời quang'], [1, '🌤️', 'Ít mây'], [2, '⛅', 'Có mây'], [3, '☁️', 'Nhiều mây'], [48, '🌫️', 'Sương mù'],
-    [57, '🌦️', 'Mưa phùn'], [61, '🌦️', 'Mưa nhỏ'], [63, '🌧️', 'Mưa vừa'], [67, '🌧️', 'Mưa to'], [77, '❄️', 'Tuyết'],
-    [80, '🌦️', 'Mưa rào nhẹ'], [82, '🌧️', 'Mưa rào'], [86, '❄️', 'Mưa tuyết'], [99, '⛈️', 'Dông']];
-  const wx = c => { for (const w of WX) if (c <= w[0]) return w; return WX[WX.length - 1]; };
-  // place = "Tên|vĩ độ|kinh độ"
+  const WX = [[0, '☀️', 'Trời quang', 'Clear'], [1, '🌤️', 'Ít mây', 'Mostly clear'], [2, '⛅', 'Có mây', 'Partly cloudy'], [3, '☁️', 'Nhiều mây', 'Cloudy'],
+    [48, '🌫️', 'Sương mù', 'Fog'], [57, '🌦️', 'Mưa phùn', 'Drizzle'], [61, '🌦️', 'Mưa nhỏ', 'Light rain'], [63, '🌧️', 'Mưa vừa', 'Rain'],
+    [67, '🌧️', 'Mưa to', 'Heavy rain'], [77, '❄️', 'Tuyết', 'Snow'], [80, '🌦️', 'Mưa rào nhẹ', 'Light showers'], [82, '🌧️', 'Mưa rào', 'Showers'],
+    [86, '❄️', 'Mưa tuyết', 'Snow showers'], [99, '⛈️', 'Dông', 'Thunderstorm']];
+  const wx = c => { let r = WX[WX.length - 1]; for (const w of WX) if (c <= w[0]) { r = w; break; } return { ic: r[1], ds: lang === 'en' ? r[3] : r[2] }; };
+  // place = "Tên|vĩ độ|kinh độ". Lấy hiện tại + theo giờ + 7 ngày; giữ 30 phút; mất mạng thì dùng bản cũ.
   async function weather(place) {
     const [name, lat, lon] = String(place || '').split('|');
     if (!lat || !lon) return null;
     const key = 'bang-thoi-tiet';
     let c = null;
     try { c = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) {}
-    if (c && c.place === place && Date.now() - c.at < 30 * 60000) return c;
+    if (c && c.place === place && c.hourly && Date.now() - c.at < 30 * 60000) return c;
     try {
       const u = `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}` +
-        '&current=temperature_2m,relative_humidity_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
-        '&timezone=auto&forecast_days=4';
+        '&current=temperature_2m,relative_humidity_2m,weather_code' +
+        '&hourly=temperature_2m,weather_code,precipitation_probability' +
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+        '&timezone=auto&forecast_days=7';
       const r = await fetch(u);
       if (!r.ok) throw new Error(r.status);
       const j = await r.json();
-      c = { place, name, at: Date.now(), cur: j.current, daily: j.daily };
+      c = { place, name, at: Date.now(), cur: j.current, hourly: j.hourly, daily: j.daily };
       try { localStorage.setItem(key, JSON.stringify(c)); } catch (e) {}
       return c;
-    } catch (e) { return c && c.place === place ? c : null; }   // mất Internet: dùng bản cũ (nếu có)
+    } catch (e) { return c && c.place === place ? c : null; }
   }
 
   function mount(root, opt) {
     if (!document.getElementById('bang-css')) document.head.append(h('style', { id: 'bang-css' }, CSS));
-    const time = h('div', { class: 'b-time' }), date = h('div', { class: 'b-date' }), off = h('div', { class: 'b-off' });
+    const time = h('span', { class: 'b-time' }), date = h('span', { class: 'b-date' }), off = h('div', { class: 'b-off' });
     const name = h('div', { class: 'b-name' });
     const logo = h('img', { class: 'b-logo', src: 'logo.png', alt: '' });
-    const serve =h('div', { class: 'b-serve' }), nServe = h('span', { class: 'n' });
+    const serve = h('div', { class: 'b-serve' }), nServe = h('span', { class: 'n' });
     const waitL = h('ul'), nWait = h('span', { class: 'n' }), upL = h('ul'), nUp = h('span', { class: 'n' });
-    const staffL = h('ul'), bonusL = h('ul'), qr = h('div', { class: 'b-card b-qr' }), wxBox = h('div');
+    const staffL = h('ul'), bonusL = h('ul'), qr = h('div', { class: 'b-card b-qr' }), wxBox = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0' });
+    const T = {};   // tiêu đề các vùng (đổi theo ngôn ngữ)
+    const head = (k, ...extra) => (T[k] = h('span', {}), h('h3', {}, ...extra.slice(0, 1), T[k], ...extra.slice(1)));
+    const main = h('div', { class: 'b-main' },
+      h('div', { class: 'b-col main' },
+        h('div', { class: 'b-card b-grow' }, head('serving', h('span', { class: 'dot' }), nServe), serve),
+        h('div', { class: 'b-two' },
+          h('div', { class: 'b-card' }, head('waiting', h('span', { class: 'dot w' }), nWait), waitL),
+          h('div', { class: 'b-card' }, head('upcoming', null, nUp), upL))),
+      h('div', { class: 'b-col' },
+        h('div', { class: 'b-card b-grow b-staff', style: 'flex-grow:1.8' }, head('staff'), staffL),
+        h('div', { class: 'b-card b-grow b-bonus' }, head('bonus'), bonusL)),
+      h('div', { class: 'b-col' }, qr, h('div', { class: 'b-card b-grow b-wxc' }, head('weather'), wxBox)));
     const box = h('div', { class: 'bang' },
-      h('div', { class: 'b-top' }, logo, name,
-        h('div', { class: 'b-clock' }, time, date, off)),
-      h('div', { class: 'b-main' },
-        h('div', { class: 'b-col main' },
-          h('div', { class: 'b-card b-grow' }, h('h3', {}, h('span', { class: 'dot' }), 'Đang phục vụ', nServe), serve),
-          h('div', { class: 'b-two' },
-            h('div', { class: 'b-card' }, h('h3', {}, h('span', { class: 'dot w' }), 'Đang chờ', nWait), waitL),
-            h('div', { class: 'b-card' }, h('h3', {}, 'Sắp tới', nUp), upL))),
-        h('div', { class: 'b-col' },
-          h('div', { class: 'b-card b-grow b-staff', style: 'flex-grow:1.8' },h('h3', {}, 'Bác sĩ & nhân viên'), staffL),
-          h('div', { class: 'b-card b-grow b-bonus' }, h('h3', {}, '★ Được thưởng hôm qua'), bonusL)),
-        h('div', { class: 'b-col' }, qr, h('div', { class: 'b-card b-grow' }, h('h3', {}, 'Thời tiết'), wxBox))),
+      h('div', { class: 'b-top' }, logo, name, h('div', { class: 'b-clock' }, h('div', { class: 'b-dt' }, date, time), off)),
+      main,
       opt.onClose && h('button', { class: 'b-x', title: 'Đóng', onclick: () => opt.onClose() }, '✕'));
     root.append(box);
-    // Chạm 1 vùng: phóng to vùng đó phủ hết phần dưới thanh tiêu đề; chạm lần nữa (hoặc sau 2 phút) trở về như cũ
+
+    // Chạm 1 vùng: phóng to vùng đó phủ hết phần dưới thanh tiêu đề (các vùng khác ẩn đi);
+    // chạm lần nữa (hoặc sau 2 phút) trở về như cũ
     let zoomed = null, zoomTimer = null;
-    const unzoom = () => { if (zoomed) zoomed.classList.remove('big'); zoomed = null; clearTimeout(zoomTimer); };
-    box.querySelector('.b-main').addEventListener('click', e => {
+    const unzoom = () => { if (zoomed) zoomed.classList.remove('big'); zoomed = null; main.classList.remove('zoom'); clearTimeout(zoomTimer); };
+    const redraw = () => { if (last) render(last); drawWx(); };
+    main.addEventListener('click', e => {
       const card = e.target.closest('.b-card');
       if (!card) return;
       const again = card === zoomed;
       unzoom();
-      if (!again) { zoomed = card; card.classList.add('big'); zoomTimer = setTimeout(() => { unzoom(); if (last) render(last); }, 120000); }
-      if (last) render(last);   // vẽ lại để danh sách hiện thêm dòng khi phóng to / bớt khi thu nhỏ
+      if (!again) { zoomed = card; card.classList.add('big'); main.classList.add('zoom'); zoomTimer = setTimeout(() => { unzoom(); redraw(); }, 120000); }
+      redraw();   // vẽ lại: danh sách hiện thêm dòng khi phóng to / bớt khi thu nhỏ; thời tiết thêm chi tiết
     });
     const lim = n => (zoomed ? 60 : n);
 
     const tick = () => {
       const d = new Date();
       time.textContent = hm(d.getTime());
-      date.textContent = `${DOW[d.getDay()]}, ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+      date.textContent = `${t('dow')[d.getDay()]}, ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
     };
     // vẽ danh sách rồi bỏ bớt dòng cuối cho tới khi vừa khung (không có dòng bị cắt ngang), thay bằng "+N nữa"
-    const fit = (box, total, moreTag) => {
-      let shown = box.children.length;
-      const over = () => box.clientHeight && box.lastElementChild.getBoundingClientRect().bottom > box.getBoundingClientRect().bottom + 1;
+    const fit = (el, total, moreTag) => {
+      let shown = el.children.length;
+      const over = () => el.clientHeight && el.lastElementChild.getBoundingClientRect().bottom > el.getBoundingClientRect().bottom + 1;
       if (shown >= total && !over()) return;
-      const more = h(moreTag, { class: 'more' }, `+ ${total - shown} nữa`);
-      box.append(more);
-      while (shown > 0 && over()) { box.children[shown - 1].remove(); shown--; more.textContent = `+ ${total - shown} nữa`; }
+      const more = h(moreTag, { class: 'more' }, t('more')(total - shown));
+      el.append(more);
+      while (shown > 0 && over()) { el.children[shown - 1].remove(); shown--; more.textContent = t('more')(total - shown); }
     };
     const list = (ul, rows, max, fn, emptyText) => {
       ul.replaceChildren(...(rows.length ? rows.slice(0, max).map(fn) : [h('li', { class: 'empty' }, emptyText)]));
       if (rows.length) fit(ul, rows.length, 'li');
     };
-    let last = null, qrFor = null, place = null, verSeen = null;
+    let last = null, qrFor = null, place = null, verSeen = null, wxData = null;
     function render(d) {
       // màn hình trên máy chủ phụ: máy chủ lên bản mới -> tải lại trang để dùng giao diện / mã mới
       if (opt.reloadOnUpdate && d.ver) { if (verSeen && verSeen !== d.ver) { location.reload(); return; } verSeen = d.ver; }
       last = d;
       applyTheme(box, logo, opt.theme || d.theme);
-      name.replaceChildren('Chào mừng quý khách', h('small', {}, 'Welcome'));
+      const nl = TX[opt.lang || d.lang] ? (opt.lang || d.lang) : 'vi';
+      if (nl !== lang) { lang = nl; qrFor = null; tick(); drawWx(); }
+      for (const k in T) T[k].textContent = t(k);
+      name.textContent = t('welcome');
       const now = Date.now();
       nServe.textContent = d.serving.length; nWait.textContent = d.waiting.length; nUp.textContent = d.upcoming.length;
       serve.replaceChildren(...(d.serving.length ? d.serving.slice(0, lim(12)).map(a => {
         const left = a.end_at ? Math.round((a.end_at - now) / 60000) : null;
-        const t = left != null && left > 0 ? `còn ${left}′` : `${Math.max(0, Math.round((now - a.start_at) / 60000))}′`;
-        return h('div', { class: 'b-s' }, h('span', { class: 't' }, t), h('div', { class: 'c' }, mask(a.customer)),
-          h('div', { class: 'sv' }, a.service || 'Dịch vụ'),
-          h('div', { class: 'who' }, [who(a.staff, a.staff_title), a.doctor && `BS ${a.doctor}`].filter(Boolean).join(' · ') || '—'));
-      }) : [h('div', { class: 'empty' }, 'Chưa có khách đang làm dịch vụ')]));
+        const tm = left != null && left > 0 ? t('left')(left) : `${Math.max(0, Math.round((now - a.start_at) / 60000))}′`;
+        return h('div', { class: 'b-s' }, h('span', { class: 't' }, tm), h('div', { class: 'c' }, mask(a.customer)),
+          h('div', { class: 'sv' }, a.service || t('service')),
+          h('div', { class: 'who' }, [who(a.staff, a.staff_title), a.doctor && `${t('dr')} ${a.doctor}`].filter(Boolean).join(' · ') || '—'));
+      }) : [h('div', { class: 'empty' }, t('noServe'))]));
       if (d.serving.length) fit(serve, d.serving.length, 'div');
       const row = a => h('li', {}, h('span', { class: 'tm' }, hm(a.start_at)),
         h('div', { class: 'bd' }, h('b', {}, mask(a.customer)), h('div', {}, [a.service, a.staff].filter(Boolean).join(' · '))));
-      list(waitL, d.waiting, lim(7), row, 'Không có khách chờ');
-      list(upL, d.upcoming, lim(7), row, 'Chưa có lịch trong 2 giờ tới');
+      list(waitL, d.waiting, lim(7), row, t('noWait'));
+      list(upL, d.upcoming, lim(7), row, t('noUp'));
       // đội ngũ: đang làm (có khách đang phục vụ) / chuẩn bị (khách đã đến hoặc hẹn trong 30 phút)
       const ppl = new Map();
       const add = (n, title, st, what) => { if (n && (!ppl.has(n) || st === 'busy')) ppl.set(n, { title, st, what }); };
-      for (const a of d.serving) { add(a.staff, a.staff_title, 'busy', a.service); add(a.doctor, 'BS', 'busy', a.service); }
+      for (const a of d.serving) { add(a.staff, a.staff_title, 'busy', a.service); add(a.doctor, t('dr'), 'busy', a.service); }
       for (const a of d.waiting.concat(d.upcoming.filter(a => a.start_at - now < 30 * 60000))) add(a.staff, a.staff_title, 'prep', a.service);
       const staff = [...ppl.entries()].sort((x, y) => (x[1].st > y[1].st ? 1 : -1));
-      list(staffL, staff, lim(9),([n, p]) => h('li', {}, h('div', { class: 'bd', title: p.what || '' }, h('b', {}, who(n, p.title))),
-        h('span', { class: 'st ' + p.st }, p.st === 'busy' ? 'Đang làm' : 'Chuẩn bị')), 'Chưa có ca đang làm');
-      list(bonusL, d.bonus_yesterday, lim(8),b => h('li', {}, h('span', { class: 'star' }, '★'), h('div', { class: 'bd' }, h('b', {}, who(b.name, b.title))),
-        h('span', { class: 'k' }, `${b.n} lượt`)), 'Chưa có');
-      off.textContent = opt.showOff && !d.on ? 'Màn hình đang tắt trong cài đặt' : '';
+      list(staffL, staff, lim(9), ([n, p]) => h('li', {}, h('div', { class: 'bd', title: p.what || '' }, h('b', {}, who(n, p.title))),
+        h('span', { class: 'st ' + p.st }, t(p.st))), t('noStaff'));
+      list(bonusL, d.bonus_yesterday, lim(8), b => h('li', {}, h('span', { class: 'star' }, '★'), h('div', { class: 'bd' }, h('b', {}, who(b.name, b.title))),
+        h('span', { class: 'k' }, t('times')(b.n))), t('none'));
+      off.textContent = opt.showOff && !d.on ? t('off') : '';
       if (qrFor !== d.spa_code && window.qrcode) {
         qrFor = d.spa_code;
         const q = qrcode(0, 'M'); q.addData(APP_URL + '?clinic=' + encodeURIComponent(d.spa_code)); q.make();
-        qr.replaceChildren(h('h3', {}, 'Ứng dụng khách hàng'), h('img', { src: q.createDataURL(8, 2), alt: 'Mã QR cài app' }),
-          h('p', {}, h('b', {}, 'Quét bằng camera điện thoại'), h('br'), 'để cài app: xem lịch hẹn, đặt lịch, gói dịch vụ'));
+        qr.replaceChildren(h('h3', {}, t('app')), h('img', { src: q.createDataURL(8, 2), alt: 'QR' }),
+          h('p', {}, h('b', {}, t('scan')), h('br'), t('scan2')));
       }
       if (place !== d.place) { place = d.place; loadWx(); }
     }
     async function loadWx() {
-      if (!place) { wxBox.replaceChildren(h('div', { class: 'empty' }, 'Chưa chọn nơi xem thời tiết (quản trị: Hệ thống → Màn hình thông tin)')); return; }
-      const w = await weather(place);
-      if (!w) { wxBox.replaceChildren(h('div', { class: 'empty' }, 'Chưa lấy được thời tiết (cần Internet)')); return; }
-      const c = w.cur || {}, dl = w.daily || {}, [, ic, ds] = wx(c.weather_code);
-      const days = [1, 2, 3].filter(i => dl.time && dl.time[i]).map(i => {
+      wxData = place ? await weather(place) : null;
+      drawWx();
+    }
+    // Thời tiết: khung nhỏ = hiện tại + 3 ngày; phóng to = hiện tại + 6 khung giờ tới + 6 ngày tới
+    function drawWx() {
+      if (!place) { wxBox.replaceChildren(h('div', { class: 'empty' }, t('noPlace'))); return; }
+      const w = wxData;
+      if (!w) { wxBox.replaceChildren(h('div', { class: 'empty' }, t('noWx'))); return; }
+      const big = zoomed && zoomed.contains(wxBox);
+      const c = w.cur || {}, dl = w.daily || {}, hr = w.hourly || {}, now = wx(c.weather_code);
+      const nowBox = h('div', { class: 'b-wnow' }, h('span', { class: 'ic' }, now.ic), h('span', { class: 'tp' }, `${Math.round(c.temperature_2m)}°`),
+        h('div', { class: 'ds' }, h('b', {}, big ? `${t('today')} · ${w.name || ''}` : w.name || ''), h('br'), now.ds,
+          dl.temperature_2m_min ? ` · ${Math.round(dl.temperature_2m_min[0])}–${Math.round(dl.temperature_2m_max[0])}°` : '',
+          c.relative_humidity_2m != null ? ` · ${t('hum')} ${c.relative_humidity_2m}%` : ''));
+      const day = (i, wide) => {
         const dd = new Date(dl.time[i] + 'T00:00:00'), x = wx(dl.weather_code[i]);
-        return h('div', {}, h('b', {}, DOW3[dd.getDay()]), h('span', { class: 'ic', title: x[2] }, x[1]),
-          `${Math.round(dl.temperature_2m_min[i])}–${Math.round(dl.temperature_2m_max[i])}°`,
-          dl.precipitation_probability_max && dl.precipitation_probability_max[i] != null ? h('div', { class: 'rn' }, `💧${dl.precipitation_probability_max[i]}%`) : null);
-      });
+        const rain = dl.precipitation_probability_max && dl.precipitation_probability_max[i] != null ? h('div', { class: 'rn' }, `💧${dl.precipitation_probability_max[i]}%`) : null;
+        return h('div', {}, h('b', {}, wide ? t('dow')[dd.getDay()] : t('dow3')[dd.getDay()]),
+          wide ? h('div', { class: 'wd' }, `${dd.getDate()}/${dd.getMonth() + 1}`) : null,
+          h('span', { class: 'ic', title: x.ds }, x.ic), wide ? h('div', { class: 'wd' }, x.ds) : null,
+          `${Math.round(dl.temperature_2m_min[i])}–${Math.round(dl.temperature_2m_max[i])}°`, rain);
+      };
+      if (!big) {
+        wxBox.replaceChildren(nowBox, h('div', { class: 'b-wdays' }, [1, 2, 3].filter(i => dl.time && dl.time[i]).map(i => day(i, false))));
+        return;
+      }
+      // 6 khung giờ tới, cách nhau 3 giờ (bắt đầu từ giờ tròn kế tiếp)
+      const tnow = Date.now(), hours = [];
+      if (hr.time) {
+        let i = hr.time.findIndex(s => new Date(s).getTime() > tnow);
+        for (; i >= 0 && i < hr.time.length && hours.length < 6; i += 3) {
+          const x = wx(hr.weather_code[i]);
+          hours.push(h('div', {}, h('b', {}, hr.time[i].slice(11, 16)), h('span', { class: 'ic', title: x.ds }, x.ic),
+            `${Math.round(hr.temperature_2m[i])}°`, hr.precipitation_probability ? h('div', { class: 'rn' }, `💧${hr.precipitation_probability[i] || 0}%`) : null));
+        }
+      }
       wxBox.replaceChildren(
-        h('div', { class: 'b-wnow' }, h('span', { class: 'ic' }, ic), h('span', { class: 'tp' }, `${Math.round(c.temperature_2m)}°`),
-          h('div', { class: 'ds' }, h('b', {}, w.name || ''), h('br'), ds,
-            dl.temperature_2m_min ? ` · ${Math.round(dl.temperature_2m_min[0])}–${Math.round(dl.temperature_2m_max[0])}°` : '',
-            c.relative_humidity_2m != null ? ` · ẩm ${c.relative_humidity_2m}%` : '')),
-        h('div', { class: 'b-wdays' }, days));
+        h('div', { class: 'b-wtop' }, nowBox, hours.length ? h('div', { class: 'b-whours', title: t('next') }, hours) : null),
+        h('div', { class: 'b-wdays b-week' }, [1, 2, 3, 4, 5, 6].filter(i => dl.time && dl.time[i]).map(i => day(i, true))));
     }
     let failed = 0;
     async function refresh() {
       try { render(await opt.load()); failed = 0; } catch (e) {
         failed++;
-        if (failed > 1) off.textContent = 'Mất kết nối máy chủ - đang thử lại…';
+        if (failed > 1) off.textContent = t('lost');
       }
     }
     applyTheme(box, logo, opt.theme);
     tick(); refresh();
     const t1 = setInterval(tick, 1000), t2 = setInterval(refresh, opt.every || 15000), t3 = setInterval(() => { if (place) loadWx(); }, 30 * 60000);
-    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); box.remove(); }, get data() { return last; },
+    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearTimeout(zoomTimer); box.remove(); }, get data() { return last; },
       setTheme(k) { opt.theme = k; applyTheme(box, logo, k); } };
   }
-  return { mount, weather, mask, THEMES };
+  return { mount, weather, mask, THEMES, LANGS };
 })();

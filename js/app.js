@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.53';
+const APP_VERSION = 'Clinic 0.54';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1656,7 +1656,7 @@ async function screensSheet() {
       ...sy.peers.map(p => ({ id: p.id, name: p.name || p.id.slice(0, 8), scr: p.scr, bri: p.bri, alive: p.alive }))]
       .sort((x, y) => (y.scr ? 1 : 0) - (x.scr ? 1 : 0));
     list.replaceChildren(...servers.map(s => screenRow(s, on, shots)));
-    if (!extra.childElementCount) extra.append(themeField(b), placeField(b));
+    if (!extra.childElementCount) extra.append(themeField(b), langField(b), placeField(b));
   }
   refreshBtn.onclick = () => busy(refreshBtn, load().catch(() => {}));
   load().catch(() => list.replaceChildren(h('div', { class: 'small', style: 'color:var(--bad)' }, 'Không tải được danh sách máy chủ')));
@@ -1700,6 +1700,15 @@ function themeField(b) {
     .then(() => toast(`Đã đổi giao diện: ${Bang.THEMES[sel.value].name} (màn hình tự đổi trong khoảng 15 giây)`))
     .catch(() => { sel.value = cur; });
   return field('Giao diện màn hình (chung cho mọi màn hình)', sel);
+}
+// Ngôn ngữ chữ trên màn hình phụ (chung cho mọi màn hình)
+function langField(b) {
+  const cur = b.lang || 'vi';
+  const sel = h('select', {}, Object.entries(Bang.LANGS).map(([k, n]) => h('option', { value: k, selected: k === cur }, n)));
+  sel.onchange = () => api('board.save', { lang: sel.value })
+    .then(() => toast(`Ngôn ngữ màn hình: ${Bang.LANGS[sel.value]} (màn hình tự đổi trong khoảng 15 giây)`))
+    .catch(() => { sel.value = cur; });
+  return field('Ngôn ngữ màn hình', sel);
 }
 function placeField(b) {
   const [pName] = String(b.place || '').split('|');
