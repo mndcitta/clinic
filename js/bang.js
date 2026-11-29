@@ -22,6 +22,8 @@ window.Bang = (function () {
 .bang .b-main.zoom .b-card:not(.big){visibility:hidden}
 .bang .b-card.big{position:absolute;inset:.55em .7em;z-index:5;font-size:2em}
 .bang .b-card.big.b-wxc{font-size:1.45em}
+.bang .b-card.pin::after{content:'📌';position:absolute;bottom:.3em;right:.45em;font-size:.9em;opacity:.85}
+.bang .b-main{touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .bang .b-card.big .b-serve{grid-template-columns:repeat(auto-fill,minmax(12em,1fr))}
 .bang .b-card.big.b-qr{justify-content:center}
 .bang .b-card.big.b-qr img{width:auto;height:min(58vh,100%);max-width:100%}
@@ -195,17 +197,26 @@ window.Bang = (function () {
 
     // Chạm 1 vùng: phóng to vùng đó phủ hết phần dưới thanh tiêu đề (các vùng khác ẩn đi);
     // chạm lần nữa (hoặc sau 2 phút) trở về như cũ
-    let zoomed = null, zoomTimer = null;
-    const unzoom = () => { if (zoomed) zoomed.classList.remove('big'); zoomed = null; main.classList.remove('zoom'); clearTimeout(zoomTimer); };
+    // Chạm nhanh 2 lần (như nhấp đúp): phóng to và GHIM (📌, không tự trở về); chạm 1 lần để trở về.
+    let zoomed = null, zoomTimer = null, lastTap = 0, lastCard = null;
+    const unzoom = () => { if (zoomed) zoomed.classList.remove('big', 'pin'); zoomed = null; main.classList.remove('zoom'); clearTimeout(zoomTimer); };
     const redraw = () => { if (last) render(last); drawWx(); };
+    const zoom = (card, pin) => {
+      zoomed = card; card.classList.add('big'); card.classList.toggle('pin', !!pin); main.classList.add('zoom');
+      clearTimeout(zoomTimer);
+      if (!pin) zoomTimer = setTimeout(() => { unzoom(); redraw(); }, 120000);
+    };
     main.addEventListener('click', e => {
       const card = e.target.closest('.b-card');
       if (!card) return;
-      const again = card === zoomed;
-      unzoom();
-      if (!again) { zoomed = card; card.classList.add('big'); main.classList.add('zoom'); zoomTimer = setTimeout(() => { unzoom(); redraw(); }, 120000); }
+      const now = Date.now(), dbl = card === lastCard && now - lastTap < 400;
+      lastTap = dbl ? 0 : now; lastCard = card;
+      if (dbl) { unzoom(); zoom(card, true); }          // lần chạm thứ 2 nhanh: giữ phóng to + ghim
+      else if (card === zoomed) unzoom();               // chạm 1 lần vào vùng đang phóng to: trở về
+      else { unzoom(); zoom(card, false); }             // chạm 1 lần: phóng to (tự trở về sau 2 phút)
       redraw();   // vẽ lại: danh sách hiện thêm dòng khi phóng to / bớt khi thu nhỏ; thời tiết thêm chi tiết
     });
+    main.addEventListener('dblclick', e => e.preventDefault());
     const lim = n => (zoomed ? 60 : n);
 
     const tick = () => {
