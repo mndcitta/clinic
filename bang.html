@@ -14,6 +14,7 @@
 Bang.mount(document.body, {
   showOff: true,
   reloadOnUpdate: true,
+  videos: true,          // phát video giới thiệu dịch vụ (tệp nằm trên chính máy chủ này)
   load: () => fetch('bang.json', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
 });
 // giữ màn hình luôn sáng khi đang hiện (mất khi trang bị ẩn -> xin lại)

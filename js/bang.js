@@ -1,5 +1,5 @@
 // MÀN HÌNH THÔNG TIN (treo ở quầy / phòng chờ): đang phục vụ, đang chờ, sắp tới, đội ngũ,
-// QR cài app, thời tiết, nhân viên được thưởng hôm qua. Chạm 1 vùng: phóng to; chạm lại: trở về.
+// QR cài app, thời tiết, video giới thiệu dịch vụ. Chạm 1 vùng: phóng to; chạm lại: trở về.
 // Dùng chung cho: bang.html (trình duyệt toàn màn hình trên máy chủ phụ) và app của quản trị (nút "Xem màn hình").
 window.Bang = (function () {
   'use strict';
@@ -76,8 +76,16 @@ window.Bang = (function () {
 .bang .b-week>div{display:flex;flex-direction:column;justify-content:center;gap:.15em}
 .bang .b-week .ic{font-size:2.2em}
 .bang .b-week .wd{color:var(--muted);font-size:.85em}
-.bang .b-bonus li .star{color:var(--gold2)}
-.bang .b-bonus li .k{margin-left:auto;color:var(--muted);font-size:.85em;white-space:nowrap}
+.bang .b-vid{padding:0;position:relative;background:#000}
+.bang .b-vid h3{position:absolute;top:.55em;left:.8em;right:.8em;z-index:2;margin:0;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7);pointer-events:none}
+.bang .b-vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;pointer-events:none}
+.bang .b-vid .vt{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:1.2em .9em .5em;color:#fff;font-size:.9em;
+  background:linear-gradient(transparent,rgba(0,0,0,.65));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.bang .b-vid .vt:empty{display:none}
+.bang .b-vid .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:2.5em 1em 1em;color:#bbb}
+.bang .b-card.big.b-vid h3{font-size:.55em}
+.bang .b-card.big.b-vid .vt{font-size:.5em}
+.bang .b-card.big.b-vid .empty{font-size:.6em}
 .bang .b-x{position:absolute;bottom:.5em;right:.5em;border:0;background:var(--line);color:var(--ink);border-radius:50%;width:2.2em;height:2.2em;font-size:1em;cursor:pointer;z-index:9}
 @media (max-aspect-ratio:1/1){.bang{font-size:clamp(11px,1.3vh,26px)}.bang .b-main{grid-template-columns:1fr 1fr}.bang .b-col.main{grid-column:1/-1}}
 `;
@@ -104,7 +112,7 @@ window.Bang = (function () {
   const LANGS = { vi: 'Tiếng Việt', en: 'English' };
   const TX = {
     vi: { welcome: 'Chào mừng quý khách', serving: 'Đang phục vụ', waiting: 'Đang chờ', upcoming: 'Sắp tới', staff: 'Bác sĩ & nhân viên',
-      bonus: '★ Được thưởng hôm qua', app: 'Ứng dụng khách hàng', scan: 'Quét bằng camera điện thoại', scan2: 'để cài app: xem lịch hẹn, đặt lịch, gói dịch vụ',
+      video: 'Giới thiệu dịch vụ', noVid: 'Chưa có video (quản trị: Hệ thống → Màn hình phụ → Video)', vidHere: 'Video chỉ phát trên màn hình tại máy chủ', app: 'Ứng dụng khách hàng', scan: 'Quét bằng camera điện thoại', scan2: 'để cài app: xem lịch hẹn, đặt lịch, gói dịch vụ',
       weather: 'Thời tiết', noServe: 'Chưa có khách đang làm dịch vụ', noWait: 'Không có khách chờ', noUp: 'Chưa có lịch trong 2 giờ tới',
       noStaff: 'Chưa có ca đang làm', none: 'Chưa có', busy: 'Đang làm', prep: 'Chuẩn bị', times: n => `${n} lượt`, more: n => `+ ${n} nữa`,
       left: n => `còn ${n}′`, dr: 'BS', guest: 'Khách', service: 'Dịch vụ', off: 'Màn hình đang tắt trong cài đặt', lost: 'Mất kết nối máy chủ - đang thử lại…',
@@ -112,7 +120,7 @@ window.Bang = (function () {
       hum: 'ẩm', today: 'Hôm nay', next: 'Các giờ tới', week: '6 ngày tới',
       dow: ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'], dow3: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'] },
     en: { welcome: 'Welcome', serving: 'In service', waiting: 'Waiting', upcoming: 'Coming up', staff: 'Doctors & staff',
-      bonus: '★ Rewarded yesterday', app: 'Client app', scan: 'Scan with your phone camera', scan2: 'to install the app: bookings, appointments, packages',
+      video: 'Our services', noVid: 'No videos yet (admin: System → Secondary screens → Videos)', vidHere: 'Videos play on the screen at the server only', app: 'Client app', scan: 'Scan with your phone camera', scan2: 'to install the app: bookings, appointments, packages',
       weather: 'Weather', noServe: 'No clients in service', noWait: 'No one waiting', noUp: 'No bookings in the next 2 hours',
       noStaff: 'No one on duty yet', none: 'None yet', busy: 'Busy', prep: 'Getting ready', times: n => `${n} ${n === 1 ? 'time' : 'times'}`, more: n => `+ ${n} more`,
       left: n => `${n}′ left`, dr: 'Dr.', guest: 'Guest', service: 'Service', off: 'Screen is switched off in settings', lost: 'Server connection lost - retrying…',
@@ -178,9 +186,14 @@ window.Bang = (function () {
     const logo = h('img', { class: 'b-logo', src: 'logo.png', alt: '' });
     const serve = h('div', { class: 'b-serve' }), nServe = h('span', { class: 'n' });
     const waitL = h('ul'), nWait = h('span', { class: 'n' }), upL = h('ul'), nUp = h('span', { class: 'n' });
-    const staffL = h('ul'), bonusL = h('ul'), qr = h('div', { class: 'b-card b-qr' }), wxBox = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0' });
+    const staffL = h('ul'), qr = h('div', { class: 'b-card b-qr' }), wxBox = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0' });
     const T = {};   // tiêu đề các vùng (đổi theo ngôn ngữ)
     const head = (k, ...extra) => (T[k] = h('span', {}), h('h3', {}, ...extra.slice(0, 1), T[k], ...extra.slice(1)));
+    // Video giới thiệu dịch vụ: phát lần lượt, hết vòng quay lại video đầu. Giữ 1 thẻ <video> suốt (vẽ lại không làm giật video).
+    const vid = h('video', { muted: '', playsinline: '', autoplay: '', preload: 'auto' }), vTitle = h('div', { class: 'vt' }), vEmpty = h('div', { class: 'empty' });
+    vid.muted = true;
+    const vHead = head('video'), vidCard = h('div', { class: 'b-card b-grow b-vid' }, vHead, vEmpty);
+    let vids = [], vIdx = 0, vKey = null, vFail = 0;
     const main = h('div', { class: 'b-main' },
       h('div', { class: 'b-col main' },
         h('div', { class: 'b-card b-grow' }, head('serving', h('span', { class: 'dot' }), nServe), serve),
@@ -189,7 +202,7 @@ window.Bang = (function () {
           h('div', { class: 'b-card' }, head('upcoming', null, nUp), upL))),
       h('div', { class: 'b-col' },
         h('div', { class: 'b-card b-grow b-staff', style: 'flex-grow:1.8' }, head('staff'), staffL),
-        h('div', { class: 'b-card b-grow b-bonus' }, head('bonus'), bonusL)),
+        vidCard),
       h('div', { class: 'b-col' }, qr, h('div', { class: 'b-card b-grow b-wxc' }, head('weather'), wxBox)));
     const box = h('div', { class: 'bang' },
       h('div', { class: 'b-top' }, logo, name, h('div', { class: 'b-clock' }, h('div', { class: 'b-dt' }, date, time), off)),
@@ -271,8 +284,7 @@ window.Bang = (function () {
       const staff = [...ppl.entries()].sort((x, y) => (x[1].st > y[1].st ? 1 : -1));
       list(staffL, staff, lim(9), ([n, p]) => h('li', {}, h('div', { class: 'bd', title: p.what || '' }, h('b', {}, who(n, p.title))),
         h('span', { class: 'st ' + p.st }, t(p.st))), t('noStaff'));
-      list(bonusL, d.bonus_yesterday, lim(8), b => h('li', {}, h('span', { class: 'star' }, '★'), h('div', { class: 'bd' }, h('b', {}, who(b.name, b.title))),
-        h('span', { class: 'k' }, t('times')(b.n))), t('none'));
+      setVideos(d);
       off.textContent = opt.showOff && !d.on ? t('off') : '';
       if (qrFor !== d.spa_code && window.qrcode) {
         qrFor = d.spa_code;
@@ -281,6 +293,41 @@ window.Bang = (function () {
           h('p', {}, h('b', {}, t('scan')), h('br'), t('scan2')));
       }
       if (place !== d.place) { place = d.place; loadWx(); }
+    }
+    function vPlay() {
+      const v = vids[vIdx];
+      vTitle.textContent = v.t || '';
+      vid.loop = vids.length === 1;
+      if (vid.getAttribute('src') !== v.u) vid.setAttribute('src', v.u); else vid.currentTime = 0;
+      const p = vid.play(); if (p && p.catch) p.catch(() => {});
+    }
+    vid.addEventListener('ended', () => { if (vids.length > 1) { vIdx = (vIdx + 1) % vids.length; vPlay(); } });
+    vid.addEventListener('playing', () => { vFail = 0; });
+    // video hỏng / chưa phát được: 3 giây sau thử video kế tiếp (thử hết 3 vòng thì thôi, chờ danh sách đổi)
+    vid.addEventListener('error', () => {
+      if (!vids.length || ++vFail > vids.length * 3) return;
+      setTimeout(() => { if (vids.length) { vIdx = (vIdx + 1) % vids.length; vPlay(); } }, 3000);
+    });
+    // opt.videos: chỉ màn hình trên chính máy chủ (bang.html) mới phát được; app quản trị chỉ hiện ghi chú
+    function setVideos(d) {
+      vid.muted = !(d.vsound && opt.videos);
+      const list = opt.videos ? (d.videos || []) : [];
+      const key = list.map(v => v.u + '|' + v.t).join(',') + '#' + (d.videos || []).length;
+      if (key === vKey) return;
+      vKey = key; vFail = 0;
+      if (!list.length) {
+        if (vids.length) { vid.pause(); vid.removeAttribute('src'); vid.load(); }
+        vids = [];
+        vEmpty.textContent = !opt.videos && (d.videos || []).length ? t('vidHere') : t('noVid');
+        vidCard.replaceChildren(vHead, vEmpty);
+        return;
+      }
+      const cur = vids[vIdx];
+      vids = list;
+      const keep = cur ? vids.findIndex(v => v.u === cur.u) : -1;   // video đang phát còn trong danh sách -> phát tiếp, không tua lại
+      if (!vidCard.contains(vid)) vidCard.replaceChildren(vHead, vid, vTitle);
+      if (keep >= 0) { vIdx = keep; vTitle.textContent = vids[keep].t || ''; vid.loop = vids.length === 1; if (vid.paused) vid.play().catch(() => {}); }
+      else { vIdx = 0; vPlay(); }
     }
     async function loadWx() {
       wxData = place ? await weather(place) : null;

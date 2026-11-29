@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.60';
+const APP_VERSION = 'Clinic 0.61';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1646,17 +1646,17 @@ async function screensSheet() {
   const extra = h('div', { style: 'display:grid;gap:10px' });
   const refreshBtn = h('button', { class: 'btn ghost' }, '↻ Làm mới');
   sheet('Màn hình phụ', h('div', { style: 'display:grid;gap:12px' },
-    h('p', { class: 'small muted', style: 'margin:0' }, 'Màn hình thông tin treo tại các điểm: khách đang làm / đang chờ / sắp tới, bác sĩ & nhân viên, mã QR cài app, thời tiết, nhân viên được thưởng hôm qua. Bật thì máy đó tự mở toàn màn hình (khoảng 15 giây), tắt thì tự đóng.'),
+    h('p', { class: 'small muted', style: 'margin:0' }, 'Màn hình thông tin treo tại các điểm: khách đang làm / đang chờ / sắp tới, bác sĩ & nhân viên, mã QR cài app, thời tiết, video giới thiệu dịch vụ. Bật thì máy đó tự mở toàn màn hình (khoảng 15 giây), tắt thì tự đóng.'),
     list, extra), [refreshBtn, h('button', { class: 'btn ghost', onclick: boardView }, '🖥 Xem màn hình tại đây')]);
   const shots = {};   // giữ ảnh đã chụp khi bấm Làm mới
   async function load() {
     const [sy, b] = await Promise.all([api('sync.status'), api('board.get')]);
     const on = new Set(String(b.board_on || '').split(',').filter(Boolean));
-    const servers = [{ id: sy.server_id, name: sy.server_name, scr: sy.scr, bri: sy.bri, alive: true, here: true },
-      ...sy.peers.map(p => ({ id: p.id, name: p.name || p.id.slice(0, 8), scr: p.scr, bri: p.bri, alive: p.alive }))]
+    const servers = [{ id: sy.server_id, name: sy.server_name, scr: sy.scr, bri: sy.bri, vh: sy.vh, vdl: sy.vdl, alive: true, here: true },
+      ...sy.peers.map(p => ({ id: p.id, name: p.name || p.id.slice(0, 8), scr: p.scr, bri: p.bri, vh: p.vh, vdl: p.vdl, alive: p.alive }))]
       .sort((x, y) => (y.scr ? 1 : 0) - (x.scr ? 1 : 0));
     list.replaceChildren(...servers.map(s => screenRow(s, on, shots)));
-    if (!extra.childElementCount) extra.append(themeField(b), langField(b), placeField(b));
+    if (!extra.childElementCount) extra.append(themeField(b), langField(b), placeField(b), videoField(b));
   }
   refreshBtn.onclick = () => busy(refreshBtn, load().catch(() => {}));
   load().catch(() => list.replaceChildren(h('div', { class: 'small', style: 'color:var(--bad)' }, 'Không tải được danh sách máy chủ')));
@@ -1686,8 +1686,12 @@ function screenRow(s, on, shots) {
       .catch(() => { rg.value = s.bri; lbl.textContent = s.bri + '%'; }).finally(() => { rg.disabled = false; }); };
     bright = h('div', { style: 'display:flex;gap:10px;align-items:center' }, h('span', {}, '☀ Độ sáng'), rg, lbl);
   }
+  // video giới thiệu: máy này đã có đủ bao nhiêu video (máy chủ khác tự lấy về qua mạng nội bộ)
+  const [vOk, vAll] = String(s.vh || '').split('/').map(Number);
+  const vst = s.alive && vAll ? h('div', { class: 'small muted' }, vOk >= vAll ? `🎬 Đã có đủ ${vAll} video` :
+    `🎬 Đã có ${vOk}/${vAll} video${s.vdl ? ' · đang lấy: ' + s.vdl : ' · sẽ tự lấy về khi cùng mạng nội bộ'}`) : null;
   return h('div', { class: 'card', style: 'margin:0;display:grid;gap:8px' },
-    h('div', {}, h('b', {}, s.name), s.here ? h('span', { class: 'small muted' }, ' (máy đang kết nối)') : null, h('div', { class: 'small' }, st)),
+    h('div', {}, h('b', {}, s.name), s.here ? h('span', { class: 'small muted' }, ' (máy đang kết nối)') : null, h('div', { class: 'small' }, st), vst),
     h('div', { class: 'row', style: 'align-items:center;gap:12px' },
       h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, cb, h('span', {}, 'Bật màn hình thông tin')), shotBtn),
     bright, pic);
@@ -1732,6 +1736,87 @@ function placeField(b) {
   };
   return h('div', { style: 'display:grid;gap:6px' },
     field('Nơi xem thời tiết (chung cho mọi màn hình)', h('div', { class: 'row' }, h('div', { class: 'grow' }, placeIn), findBtn)), found);
+}
+// Video giới thiệu dịch vụ (vùng dưới "Bác sĩ & nhân viên"): tải lên máy chủ đang kết nối theo từng đoạn,
+// các máy chủ khác tự lấy về qua mạng nội bộ. Thứ tự trong danh sách = thứ tự phát.
+const mbs = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB';
+const u8b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192)); return btoa(s); };
+function videoField(b) {
+  let items = (b.vids || []).map(v => ({ ...v }));
+  const box = h('div', { style: 'display:grid;gap:6px' }), prog = h('div', { class: 'small' });
+  const save = () => api('video.save', { list: items.map(v => ({ id: v.id, t: v.t })) });
+  const row = (v, i) => {
+    const name = h('input', { value: v.t, style: 'flex:1;min-width:0' });
+    name.onchange = () => {
+      const t = name.value.trim(), old = v.t;
+      if (!t) { name.value = old; return; }
+      v.t = t; save().then(() => toast('Đã đổi tên video')).catch(() => { v.t = old; name.value = old; });
+    };
+    const move = d => {
+      const j = i + d, old = items.slice();
+      [items[i], items[j]] = [items[j], items[i]]; draw();
+      save().catch(() => { items = old; draw(); });
+    };
+    const drop = () => {
+      if (!window.confirm(`Bỏ video "${v.t}" khỏi màn hình phụ?`)) return;
+      const old = items.slice(); items.splice(i, 1); draw();
+      save().then(() => toast('Đã bỏ video (tệp vẫn giữ trên máy chủ, thư mục video/xoa)')).catch(() => { items = old; draw(); });
+    };
+    return h('div', { class: 'row', style: 'align-items:center;gap:6px;flex-wrap:nowrap' },
+      h('span', { class: 'small muted' }, `${i + 1}.`), name,
+      h('span', { class: 'small muted', style: 'white-space:nowrap' }, mbs(v.sz)),
+      h('button', { class: 'btn ghost small', disabled: i === 0, title: 'Phát sớm hơn', onclick: () => move(-1) }, '▲'),
+      h('button', { class: 'btn ghost small', disabled: i === items.length - 1, title: 'Phát muộn hơn', onclick: () => move(1) }, '▼'),
+      h('button', { class: 'btn ghost small', title: 'Bỏ khỏi màn hình', onclick: drop }, '✕'));
+  };
+  const draw = () => box.replaceChildren(...(items.length ? items.map(row) : [h('div', { class: 'small muted' }, 'Chưa có video nào')]));
+  draw();
+  const snd = h('input', { type: 'checkbox', checked: !!b.vsound, style: 'width:20px;height:20px;flex:none;margin:0' });
+  snd.onchange = () => api('board.save', { vsound: snd.checked }).then(() => toast(snd.checked ? 'Video phát có tiếng' : 'Video phát không tiếng'))
+    .catch(() => { snd.checked = !snd.checked; });
+  const fileIn = h('input', { type: 'file', accept: 'video/mp4,video/webm,video/quicktime,.mp4,.webm,.m4v,.mov', style: 'display:none' });
+  const addBtn = h('button', { class: 'btn ghost small' }, '＋ Thêm video');
+  addBtn.onclick = () => fileIn.click();
+  fileIn.onchange = async () => {
+    const f = fileIn.files[0]; fileIn.value = '';
+    if (!f) return;
+    const ext = (f.name.split('.').pop() || '').toLowerCase();
+    if (!['mp4', 'webm', 'm4v', 'mov'].includes(ext)) return toast('Chỉ nhận video MP4, WEBM, M4V, MOV', true);
+    if (f.size > 500 * 1048576) return toast('Video tối đa 500 MB', true);
+    const t = f.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'Video';
+    let stop = false, id = '', off = 0, fails = 0;
+    const cancel = h('button', { class: 'btn ghost small', onclick: () => { stop = true; } }, 'Dừng');
+    addBtn.disabled = true;
+    try {
+      while (off < f.size && !stop) {
+        // nội bộ: đoạn lớn (nhanh); P2P / qua Internet: đoạn nhỏ (kênh công cộng giới hạn kích thước gói tin)
+        const path = Conn.diag().path, step = path === 'lan' ? 96 * 1024 : path === 'p2p' ? 32 * 1024 : 24 * 1024;
+        const d = u8b64(new Uint8Array(await f.slice(off, off + step).arrayBuffer()));
+        let r;
+        try { r = await Conn.request('video.put', { id, t, ext, sz: f.size, off, d }, 30000); fails = 0; }
+        catch (e) {
+          if (/MP4|500 MB|ký tự|không hợp lệ|hết chỗ|không ghi/i.test(e.message) || ++fails > 6) throw e;
+          await new Promise(res => setTimeout(res, 2000)); continue;   // mất mạng / đổi đường kết nối: thử lại đúng chỗ
+        }
+        id = r.id; off = r.have;
+        prog.replaceChildren(`⏫ "${t}": ${Math.floor(off * 100 / f.size)}% (${mbs(off)} / ${mbs(f.size)})` +
+          (path === 'lan' ? '' : ' · đang qua Internet nên chậm, nên tải khi ở cùng mạng với máy chủ') + ' ', cancel);
+        if (r.done) {
+          toast(`Đã tải lên "${t}". Các máy chủ khác tự lấy về qua mạng nội bộ.`);
+          const nb = await api('board.get', {}, true).catch(() => null);
+          if (nb) { items = (nb.vids || []).map(v => ({ ...v })); draw(); }
+        }
+      }
+      prog.replaceChildren(stop ? 'Đã dừng tải lên' : '');
+    } catch (e) { prog.replaceChildren(h('span', { style: 'color:var(--bad)' }, 'Tải lên không được: ' + e.message)); }
+    finally { addBtn.disabled = false; }
+  };
+  return h('div', { style: 'display:grid;gap:8px' },
+    h('b', {}, '🎬 Video giới thiệu dịch vụ'),
+    h('div', { class: 'small muted' }, 'Phát lần lượt trong vùng dưới "Bác sĩ & nhân viên" (chạm để phóng to, chạm 2 lần để ghim). Nên dùng MP4 (H.264), 720p hoặc 1080p, dưới 100 MB mỗi video.'),
+    box, h('div', { class: 'row', style: 'align-items:center;gap:12px' }, addBtn, fileIn,
+      h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, snd, h('span', {}, 'Phát có tiếng'))),
+    prog);
 }
 function boardView() {
   let m = null;
