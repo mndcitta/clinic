@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.63';
+const APP_VERSION = 'Clinic 0.64';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -409,8 +409,24 @@ function go(tab) {
   (VIEWS[tab] || vSystem)(el).catch(e => { el.replaceChildren(h('div', { class: 'card' }, h('p', {}, 'Không tải được: ' + e.message), h('button', { class: 'btn ghost small', onclick: () => go(tab) }, 'Thử lại'))); });
 }
 async function loadCaches() {
-  if (myRole() === 'customer') { S.services = await api('services.list', {}, true).catch(() => []); return; }
-  [S.services, S.staff] = await Promise.all([api('services.list', {}, true).catch(() => []), api('staff.list', {}, true).catch(() => [])]);
+  const biz = api('spa.info', {}, true).then(b => { S.biz = b; }).catch(() => {});   // có danh sách chi nhánh
+  if (myRole() === 'customer') { [S.services] = await Promise.all([api('services.list', {}, true).catch(() => []), biz]); return; }
+  [S.services, S.staff] = await Promise.all([api('services.list', {}, true).catch(() => []), api('staff.list', {}, true).catch(() => []), biz]);
+}
+// ---------- chi nhánh ----------
+// Danh sách do quản trị đặt (Hệ thống → Chi nhánh). Mỗi máy nhớ "chi nhánh của máy này": tự điền khi đặt lịch,
+// lọc tab Lịch hẹn. Chỉ có 1 chi nhánh thì luôn là chi nhánh đó, không cần chọn.
+const branches = () => (S.biz && S.biz.branches) || [];
+const branchName = id => (branches().find(b => b.id === id) || {}).name || '';
+function myBranch() {
+  const l = branches();
+  if (l.length === 1) return l[0].id;
+  let v = ''; try { v = localStorage.getItem('spa-chi-nhanh') || ''; } catch (e) {}
+  return l.some(b => b.id === v) ? v : '';
+}
+function setMyBranch(id) { try { localStorage.setItem('spa-chi-nhanh', id || ''); } catch (e) {} }
+function branchSelect(cur, allLabel) {
+  return h('select', {}, h('option', { value: '' }, allLabel), branches().map(b => h('option', { value: b.id, selected: b.id === cur }, b.name)));
 }
 const TOPIC_VIEWS = { appointments: ['appts', 'mine', 'my', 'reports'], customers: ['customers'], invoices: ['invoices', 'reports'], services: ['services'], staff: ['staff'],
   stock: ['stock'], cash: ['cash'], bonuses: ['bonus', 'mybonus'] };
@@ -424,11 +440,16 @@ Conn.on('event', topic => {
 });
 
 // ---------- lịch hẹn ----------
-let apptDay = dayStart(Date.now()), apptStaff = '';
+let apptDay = dayStart(Date.now()), apptStaff = '', apptBranch = null;   // apptBranch null = theo chi nhánh của máy
 async function vAppts(el, mineOnly) {
-  const list = await api('appointments.list', { from: apptDay, to: apptDay + 86400000, staff_id: mineOnly ? '' : apptStaff });
+  const all = await api('appointments.list', { from: apptDay, to: apptDay + 86400000, staff_id: mineOnly ? '' : apptStaff });
+  // từ 2 chi nhánh: chỉ hiện lịch của chi nhánh đang chọn (+ lịch chưa gắn chi nhánh)
+  const multi = branches().length > 1, br = multi ? (apptBranch == null ? myBranch() : apptBranch) : '';
+  const list = br ? all.filter(a => !a.branch || a.branch === br) : all;
   const staffSel = !mineOnly && h('select', { onchange: e => { apptStaff = e.target.value; go(S.view); } },
     h('option', { value: '' }, 'Tất cả nhân viên'), S.staff.filter(u => u.role !== 'customer').map(u => h('option', { value: u.id, selected: u.id === apptStaff }, u.display_name || u.username)));
+  const brSel = multi && branchSelect(br, 'Tất cả chi nhánh');
+  if (brSel) brSel.onchange = () => { apptBranch = brSel.value; if (brSel.value) setMyBranch(brSel.value); go(S.view); };   // chọn 1 chi nhánh = máy này thuộc chi nhánh đó
   const nav = h('div', { class: 'row between' },
     h('button', { class: 'btn ghost small', onclick: () => { apptDay -= 86400000; go(S.view); } }, '‹'),
     h('div', { class: 'grow', style: 'text-align:center' }, h('b', {}, dayLabel(apptDay)), apptDay === dayStart(Date.now()) ? ' (hôm nay)' : ''),
@@ -438,7 +459,7 @@ async function vAppts(el, mineOnly) {
     h('div', { class: 'l' }, hm(a.start_at)),
     h('div', { class: 't' }, a.customer_name || '(chưa có khách)'),
     h('div', { class: 'r' }, chip(a.status)),
-    h('div', { class: 's' }, [a.service_name, a.staff_name].filter(Boolean).join(' · ') || '—')));
+    h('div', { class: 's' }, [a.service_name, a.staff_name, multi && !br && branchName(a.branch)].filter(Boolean).join(' · ') || '—')));
   // Hôm nay: khách đang được phục vụ / đang chờ lên đầu. Bấm vào -> QR + thông tin khách (kỹ thuật viên: bản vắn tắt)
   const live = (title, st, dot) => {
     const rows = list.filter(a => a.status === st);
@@ -460,11 +481,11 @@ async function vAppts(el, mineOnly) {
       h('div', { class: 'list' }, [...req, ...prop].map(a => h('div', { class: 'item', onclick: () => answerSheet(a) },
         h('div', { class: 'l' }, dmy(a.start_at).slice(0, 5), h('br'), hm(a.start_at)),
         h('div', { class: 't' }, a.customer_name || 'Khách'), h('div', { class: 'r' }, chip(a.status)),
-        h('div', { class: 's' }, [a.service_name, a.note && '“' + a.note + '”'].filter(Boolean).join(' · ') || '—')))),
+        h('div', { class: 's' }, [multi && branchName(a.branch), a.service_name, a.note && '“' + a.note + '”'].filter(Boolean).join(' · ') || '—')))),
       prop.length ? h('p', { class: 'small muted' }, '"Chờ khách đồng ý": Clinic đã đề nghị giờ khác, khách đồng ý thì tự chuyển sang Đã đặt.') : null);
   }
   el.replaceChildren(...(pendBox ? [pendBox] : []), ...(today ? [live('Đang phục vụ', 'in_service', 'var(--ok)'), live('Đang chờ', 'arrived', '#c58a1b')] : []),
-    h('div', { class: 'card' }, nav, staffSel,
+    h('div', { class: 'card' }, nav, brSel, staffSel,
     !mineOnly && h('button', { class: 'btn', onclick: () => apptSheet({ start_at: apptDay + 9 * 3600000 }) }, '+ Thêm lịch hẹn'),
     h('div', { class: 'list' }, items.length ? items : h('div', { class: 'empty' }, 'Không có lịch hẹn'))));
 }
@@ -576,6 +597,7 @@ function apptDetail(a, mineOnly) {
   close = sheet(`${hm(a.start_at)} · ${a.customer_name || ''}`, h('div', { style: 'display:grid;gap:10px' },
     h('dl', { class: 'kv' },
       h('dt', {}, 'Dịch vụ'), h('dd', {}, a.service_name || '—'),
+      branchName(a.branch) && h('dt', {}, 'Chi nhánh'), branchName(a.branch) && h('dd', {}, branchName(a.branch)),
       h('dt', {}, 'Nhân viên'), h('dd', {}, a.staff_name || '—'),
       a.doctor_name && h('dt', {}, 'Bác sĩ'), a.doctor_name && h('dd', {}, a.doctor_name),
       a.info && h('dt', {}, 'Loại'), a.info && h('dd', {}, a.info),
@@ -644,11 +666,15 @@ function apptSheet(a) {
   const sv = combo(S.services, s => `${s.name} · ${s.duration_min} phút · ${money(s.price)}`, a.service_id, 'Gõ tên dịch vụ…');
   const st = combo(S.staff.filter(u => (u.role === 'technician' || RANK[u.role]) && u.active), u => u.display_name || u.username, a.staff_id, 'Gõ tên kỹ thuật viên (để trống: chưa phân công)');
   const note = h('textarea', { value: a.note || '' });
+  // chi nhánh: lịch mới lấy chi nhánh của máy này; từ 2 chi nhánh thì hiện ô chọn
+  const brSel = branchSelect(isNew ? myBranch() : (a.branch || ''), '— Chọn chi nhánh —');
   const btn = h('button', { class: 'btn' }, isNew ? 'Thêm lịch hẹn' : 'Lưu');
   let close;
   const save = force => {
     if (!cust) return toast('Hãy chọn khách', true);
+    if (branches().length > 1 && !brSel.value) return toast('Hãy chọn chi nhánh', true);
     const args = { customer_id: cust.id, service_id: sv.value || null, staff_id: st.value || null, start_at: fromInputs(d.value, t.value), note: note.value };
+    if (branches().length) { args.branch = brSel.value || (branches().length === 1 ? branches()[0].id : ''); if (isNew && args.branch) setMyBranch(args.branch); }
     if (!isNew) { args.id = a.id; args.end_at = 0; }
     if (force) args.force = true;
     busy(btn, Conn.request('appointments.save', args).then(() => { toast('Đã lưu lịch hẹn'); close(); apptDay = dayStart(args.start_at); go(S.view === 'customers' ? 'customers' : 'appts'); })
@@ -658,6 +684,7 @@ function apptSheet(a) {
   close = sheet(isNew ? 'Lịch hẹn mới' : 'Sửa lịch hẹn', h('div', { style: 'display:grid;gap:10px' },
     field('Khách', customerPicker(cust, c => { cust = c; })),
     h('div', { class: 'row' }, h('div', { class: 'grow' }, field('Ngày', d)), h('div', { class: 'grow' }, field('Giờ', t))),
+    branches().length > 1 && field('Chi nhánh', brSel),
     field('Dịch vụ', sv), field('Kỹ thuật viên', st), field('Ghi chú', note)), btn);
 }
 
@@ -1165,7 +1192,7 @@ async function vMy(el) {
       return h('div', { class: 'item', style: proposed ? 'border:2px solid #7c3aed;border-radius:10px' : '' },
         h('div', { class: 'l' }, hm(a.start_at)), h('div', { class: 't' }, a.service_name || 'Dịch vụ'), h('div', { class: 'r' }, chip(a.status),
           future && ['requested', 'booked'].includes(a.status) ? [h('br'), h('button', { class: 'btn bad small', onclick: cancel }, 'Hủy')] : ''),
-        h('div', { class: 's', style: 'white-space:normal' }, dayLabel(a.start_at),
+        h('div', { class: 's', style: 'white-space:normal' }, dayLabel(a.start_at), branches().length > 1 && branchName(a.branch) ? ' · ' + branchName(a.branch) : '',
           proposed ? h('div', { class: 'reply' }, h('b', {}, `Clinic đề nghị đổi sang ${hm(a.start_at)} ${dayLabel(a.start_at)}`),
             a.reply ? [h('br'), '💬 ', a.reply] : '',
             h('div', { class: 'row', style: 'margin-top:6px' },
@@ -1194,10 +1221,17 @@ async function vBook(el) {
     hint.textContent = T(opts.length ? `Giờ mở cửa ${from}:00–${to}:00 mọi ngày. Dịch vụ này khoảng ${dur} phút.` : 'Ngày này không còn giờ đặt được - hãy chọn ngày khác (đặt trước ít nhất 2 giờ).');
   };
   const note = h('textarea', { placeholder: 'Yêu cầu thêm (nếu có)' });
+  // từ 2 chi nhánh: khách chọn nơi đến (máy nhớ lần chọn trước)
+  const multi = (biz.branches || []).length > 1, brSel = multi && branchSelect(myBranch(), '— Chọn chi nhánh —');
   const btn = h('button', { class: 'btn' }, 'Gửi yêu cầu đặt lịch');
-  btn.onclick = () => busy(btn, api('my.book', { service_id: sv.value, start_at: fromInputs(d.value, t.value), note: note.value }).then(() => { toast('Đã gửi. Clinic sẽ xác nhận sớm.'); go('my'); }).catch(() => {}));
+  btn.onclick = () => {
+    const branch = multi ? brSel.value : ((biz.branches || [])[0] || {}).id || '';
+    if (multi && !branch) return toast(T('Hãy chọn chi nhánh'), true);
+    if (multi) setMyBranch(branch);
+    busy(btn, api('my.book', { service_id: sv.value, start_at: fromInputs(d.value, t.value), note: note.value, branch }).then(() => { toast('Đã gửi. Clinic sẽ xác nhận sớm.'); go('my'); }).catch(() => {}));
+  };
   sv.onchange = slots; d.onchange = slots;
-  el.replaceChildren(h('div', { class: 'card' }, h('h2', {}, 'Đặt lịch'), field('Dịch vụ', sv),
+  el.replaceChildren(h('div', { class: 'card' }, h('h2', {}, 'Đặt lịch'), multi && field('Chi nhánh', brSel), field('Dịch vụ', sv),
     h('div', { class: 'row' }, h('div', { class: 'grow' }, field('Ngày', d)), h('div', { class: 'grow' }, field('Giờ', t))), hint, field('Ghi chú', note), btn));
   slots();
 }
@@ -1592,6 +1626,7 @@ async function vSystem(el) {
         : h('dl', { class: 'kv' }, h('dt', {}, 'Tên'), h('dd', {}, biz.biz_name), h('dt', {}, I18N.label('MST')), h('dd', {}, biz.biz_tax),
           h('dt', {}, 'Địa chỉ'), h('dd', {}, biz.biz_addr), h('dt', {}, 'Điện thoại'), h('dd', {}, biz.biz_phone),
           h('dt', {}, 'Giờ mở cửa'), h('dd', {}, `${biz.open_from || 9}:00 – ${biz.open_to || 20}:00, mọi ngày`))));
+    if (owner || branches().length > 1) cards.splice(1, 0, branchCard(owner));
   }
   if (owner) {
     const st = await api('system.status').catch(() => null);
@@ -1655,13 +1690,25 @@ async function screensSheet() {
     const servers = [{ id: sy.server_id, name: sy.server_name, scr: sy.scr, bri: sy.bri, vh: sy.vh, vdl: sy.vdl, alive: true, here: true },
       ...sy.peers.map(p => ({ id: p.id, name: p.name || p.id.slice(0, 8), scr: p.scr, bri: p.bri, vh: p.vh, vdl: p.vdl, alive: p.alive }))]
       .sort((x, y) => (y.scr ? 1 : 0) - (x.scr ? 1 : 0));
-    list.replaceChildren(...servers.map(s => screenRow(s, on, shots)));
+    list.replaceChildren(...servers.map(s => screenRow(s, on, shots, b)));
     if (!extra.childElementCount) extra.append(themeField(b), langField(b), placeField(b), videoField(b));
   }
   refreshBtn.onclick = () => busy(refreshBtn, load().catch(() => {}));
   load().catch(() => list.replaceChildren(h('div', { class: 'small', style: 'color:var(--bad)' }, 'Không tải được danh sách máy chủ')));
 }
-function screenRow(s, on, shots) {
+function screenRow(s, on, shots, b) {
+  // máy chủ thuộc chi nhánh nào -> màn hình chỉ hiện khách chi nhánh đó, thời tiết theo chi nhánh
+  let brRow = null;
+  const bl = (b && b.branches) || [];
+  if (bl.length) {
+    const cur = ((b.server_branch || {})[s.id]) || '';
+    const sel = h('select', { style: 'flex:1;min-width:0' }, h('option', { value: '' }, bl.length > 1 ? 'Chưa gắn (hiện khách mọi chi nhánh)' : 'Chưa gắn'),
+      bl.map(x => h('option', { value: x.id, selected: x.id === cur }, x.name)));
+    sel.onchange = () => api('board.save', { server_branch: { server_id: s.id, branch: sel.value } })
+      .then(() => { (b.server_branch = b.server_branch || {})[s.id] = sel.value; toast(sel.value ? `${s.name} thuộc ${branchName(sel.value) || 'chi nhánh đã chọn'}` : `${s.name}: bỏ gắn chi nhánh`); })
+      .catch(() => { sel.value = cur; });
+    brRow = h('div', { style: 'display:flex;gap:10px;align-items:center' }, h('span', {}, '🏢 Chi nhánh'), sel);
+  }
   const st = !s.alive ? '⚪ Mất liên lạc' : s.scr === 'mo' ? '🟢 Đang hiện màn hình thông tin' : s.scr === 'tat' ? '⚫ Có màn hình phụ - đang tắt' : '— Chưa thấy màn hình phụ ở máy này';
   const cb = h('input', { type: 'checkbox', checked: on.has(s.id), style: 'width:22px;height:22px;flex:none;margin:0' });
   cb.onchange = () => {
@@ -1694,7 +1741,65 @@ function screenRow(s, on, shots) {
     h('div', {}, h('b', {}, s.name), s.here ? h('span', { class: 'small muted' }, ' (máy đang kết nối)') : null, h('div', { class: 'small' }, st), vst),
     h('div', { class: 'row', style: 'align-items:center;gap:12px' },
       h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, cb, h('span', {}, 'Bật màn hình thông tin')), shotBtn),
-    bright, pic);
+    brRow, bright, pic);
+}
+// Tìm nơi xem thời tiết (Open-Meteo, không cần khóa) -> onPick("Tên|vĩ độ|kinh độ", nhãn đầy đủ)
+function placeSearch(onPick, initial) {
+  const placeIn = h('input', { value: initial || '', placeholder: 'VD: Hà Nội, Đà Nẵng, Thủ Đức…' });
+  const found = h('div', { style: 'display:grid;gap:6px' });
+  const findBtn = h('button', { class: 'btn ghost small' }, 'Tìm');
+  findBtn.onclick = () => {
+    const q = placeIn.value.trim();
+    if (!q) return toast('Nhập tên tỉnh / thành phố / quận', true);
+    busy(findBtn, fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=vi&format=json`)
+      .then(r => r.json()).then(j => {
+        const rs = j.results || [];
+        found.replaceChildren(...(rs.length ? rs.map(x => {
+          const label = [x.name, x.admin1, x.country].filter(Boolean).join(', ');
+          return h('button', { class: 'btn ghost small', style: 'text-align:left', onclick: () => {
+            onPick(`${x.name}|${x.latitude.toFixed(4)}|${x.longitude.toFixed(4)}`, label); placeIn.value = x.name; found.replaceChildren();
+          } }, label);
+        }) : [h('div', { class: 'small muted' }, 'Không tìm thấy - thử tên khác (không dấu cũng được)')]));
+      }).catch(() => toast('Không tìm được (cần Internet)', true)));
+  };
+  return h('div', { style: 'display:grid;gap:6px' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, placeIn), findBtn), found);
+}
+// Chi nhánh (Hệ thống): quản trị thêm / đổi tên / chọn nơi xem thời tiết / bỏ; mọi máy chọn "máy này ở chi nhánh nào"
+function branchCard(owner) {
+  let items = branches().map(b => ({ ...b }));
+  const box = h('div', { style: 'display:grid;gap:8px' }), mine = h('div');
+  const save = () => api('branches.save', { list: items.filter(b => b.name).map(b => ({ id: b.id || '', name: b.name, place: b.place || '' })) })
+    .then(l => { S.biz = { ...S.biz, branches: l }; items = l.map(b => ({ ...b })); draw(); toast('Đã lưu chi nhánh'); });
+  const row = (b, i) => {
+    const name = h('input', { value: b.name || '', placeholder: 'Tên chi nhánh, VD: Số 10 Hàng Vôi', style: 'flex:1;min-width:0' });
+    name.onchange = () => { const v = name.value.trim(), old = b.name; if (!v) { name.value = old || ''; return; } b.name = v; save().catch(() => { b.name = old; name.value = old || ''; }); };
+    const [pn] = String(b.place || '').split('|');
+    const wx = h('div', { hidden: true });
+    const wxBtn = h('button', { class: 'btn ghost small', disabled: !b.id, onclick: () => {
+      wx.hidden = !wx.hidden;
+      if (!wx.childElementCount) wx.append(placeSearch((place, label) => { b.place = place; save().then(() => toast('Thời tiết ' + b.name + ': ' + label)).catch(() => {}); }, pn));
+    } }, '🌤 ' + (pn ? 'Thời tiết: ' + pn : 'Chọn nơi xem thời tiết'));
+    const del = h('button', { class: 'btn ghost small', title: 'Bỏ chi nhánh', onclick: () => {
+      if (b.id && !window.confirm(`Bỏ chi nhánh "${b.name}"? Lịch hẹn cũ vẫn giữ nguyên.`)) return;
+      items.splice(i, 1); if (b.id) save().catch(() => {}); else draw();
+    } }, '✕');
+    return h('div', { class: 'card', style: 'margin:0;display:grid;gap:6px' },
+      h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:center' }, name, del), wxBtn, wx);
+  };
+  const draw = () => {
+    box.replaceChildren(...(owner ? items.map(row) : []));
+    // máy này ở chi nhánh nào (từ 2 chi nhánh): tự điền khi đặt lịch, lọc tab Lịch hẹn
+    if (branches().length > 1) {
+      const sel = branchSelect(myBranch(), '— Chưa chọn —');
+      sel.onchange = () => { setMyBranch(sel.value); apptBranch = null; toast(sel.value ? 'Máy này: ' + branchName(sel.value) : 'Đã bỏ chọn'); };
+      mine.replaceChildren(field('Máy này đang dùng ở chi nhánh', sel));
+    } else mine.replaceChildren();
+  };
+  draw();
+  return h('div', { class: 'card' }, h('h2', {}, '🏢 Chi nhánh'),
+    owner && h('p', { class: 'small muted', style: 'margin:0 0 8px' }, 'Mỗi lịch hẹn thuộc 1 chi nhánh. Màn hình phụ của máy chủ ở chi nhánh nào chỉ hiện khách chi nhánh đó, thời tiết theo nơi của chi nhánh. Chỉ có 1 chi nhánh thì app tự chọn, không cần làm gì thêm.'),
+    box, mine,
+    owner && h('button', { class: 'btn ghost', style: 'margin-top:8px', onclick: () => { items.push({ name: '' }); draw(); const ins = box.querySelectorAll('input'); if (ins.length) ins[ins.length - 1].focus(); } }, '＋ Thêm chi nhánh'));
 }
 // Giao diện màn hình phụ (chung cho mọi màn hình): đổi là các màn hình tự đổi trong khoảng 15 giây
 function themeField(b) {
@@ -1715,27 +1820,9 @@ function langField(b) {
   return field('Ngôn ngữ màn hình', sel);
 }
 function placeField(b) {
-  const [pName] = String(b.place || '').split('|');
-  const placeIn = h('input', { value: pName || '', placeholder: 'VD: Hà Nội, Đà Nẵng, Thủ Đức…' });
-  const found = h('div', { style: 'display:grid;gap:6px' });
-  const findBtn = h('button', { class: 'btn ghost small' }, 'Tìm');
-  findBtn.onclick = () => {
-    const q = placeIn.value.trim();
-    if (!q) return toast('Nhập tên tỉnh / thành phố / quận', true);
-    busy(findBtn, fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=vi&format=json`)
-      .then(r => r.json()).then(j => {
-        const rs = j.results || [];
-        found.replaceChildren(...(rs.length ? rs.map(x => {
-          const label = [x.name, x.admin1, x.country].filter(Boolean).join(', ');
-          return h('button', { class: 'btn ghost small', style: 'text-align:left', onclick: () => {
-            const place = `${x.name}|${x.latitude.toFixed(4)}|${x.longitude.toFixed(4)}`;
-            api('board.save', { place }).then(() => { toast('Đã chọn ' + label); placeIn.value = x.name; found.replaceChildren(); }).catch(() => {});
-          } }, label);
-        }) : [h('div', { class: 'small muted' }, 'Không tìm thấy - thử tên khác (không dấu cũng được)')]));
-      }).catch(() => toast('Không tìm được (cần Internet)', true)));
-  };
-  return h('div', { style: 'display:grid;gap:6px' },
-    field('Nơi xem thời tiết (chung cho mọi màn hình)', h('div', { class: 'row' }, h('div', { class: 'grow' }, placeIn), findBtn)), found);
+  const [pName] = String(b.place_all != null ? b.place_all : b.place || '').split('|');
+  return field((b.branches || []).length ? 'Nơi xem thời tiết chung (máy chưa gắn chi nhánh / chi nhánh chưa chọn nơi)' : 'Nơi xem thời tiết (chung cho mọi màn hình)',
+    placeSearch((place, label) => api('board.save', { place }).then(() => toast('Đã chọn ' + label)).catch(() => {}), pName));
 }
 // Video giới thiệu dịch vụ (vùng dưới "Bác sĩ & nhân viên"): tải lên máy chủ đang kết nối theo từng đoạn,
 // các máy chủ khác tự lấy về qua mạng nội bộ. Thứ tự trong danh sách = thứ tự phát.
