@@ -64,6 +64,17 @@ window.Bang = (function () {
 .bang .b-wdays .ic{font-size:1.6em;display:block;line-height:1.3}
 .bang .rn{color:var(--rain);font-size:.85em}
 .bang .b-wtop{display:flex;align-items:center;gap:1.2em;flex-wrap:wrap}
+.bang .b-wbig{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:auto 1fr;gap:1em;align-items:stretch}
+.bang .b-wbig .lbl{display:flex;flex-direction:column;justify-content:space-around;font-size:5.2vh;font-weight:600;color:var(--muted);line-height:1.15;padding-right:.4em}
+.bang .b-wbig .mid{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;min-width:0}
+.bang .b-wbig .r1{display:flex;align-items:center;justify-content:center;gap:.25em;line-height:1}
+.bang .b-wbig .ic{font-size:15vh}
+.bang .b-wbig .tp{font-size:17vh;font-weight:300}
+.bang .b-wbig .d1{font-size:4.6vh;color:var(--muted);line-height:1.3}
+.bang .b-card.big .b-whours{flex:none;margin-top:.4em;font-size:.72em}
+.bang .b-card.big .b-week{flex:none;font-size:.72em;margin-top:.5em}
+.bang .b-card.big .b-week .ic{font-size:1.7em}
+.bang .b-card.big .b-week>div{padding:.25em .2em}
 .bang .b-whours{display:grid;grid-template-columns:repeat(6,1fr);gap:.4em;flex:1;min-width:0;text-align:center}
 .bang .b-whours>div{background:var(--card2);border-radius:.5em;padding:.3em .2em}
 .bang .b-whours .ic{font-size:1.5em;display:block;line-height:1.3}
@@ -306,8 +317,16 @@ window.Bang = (function () {
             `${Math.round(hr.temperature_2m[i])}°`, hr.precipitation_probability ? h('div', { class: 'rn' }, `💧${hr.precipitation_probability[i] || 0}%`) : null));
         }
       }
-      wxBox.replaceChildren(
-        h('div', { class: 'b-wtop' }, nowBox, hours.length ? h('div', { class: 'b-whours', title: t('next') }, hours) : null),
+      // phần "hôm nay" thật to: trái = Hôm nay / tên nơi; phải = biểu tượng + nhiệt độ, dưới là mô tả
+      const bigNow = h('div', { class: 'b-wbig' },
+        h('div', { class: 'lbl' }, h('div', {}, t('today')), h('div', { style: 'color:var(--ink)' }, w.name || '')),
+        h('div', { class: 'mid' },
+          h('div', { class: 'r1' }, h('span', { class: 'ic' }, now.ic), h('span', { class: 'tp' }, `${Math.round(c.temperature_2m)}°`)),
+          h('div', { class: 'd1' }, now.ds),
+          h('div', { class: 'd1' }, [dl.temperature_2m_min ? `${Math.round(dl.temperature_2m_min[0])}–${Math.round(dl.temperature_2m_max[0])}°` : '',
+            c.relative_humidity_2m != null ? `${t('hum')} ${c.relative_humidity_2m}%` : ''].filter(Boolean).join(' · '))));
+      wxBox.replaceChildren(bigNow,
+        hours.length ? h('div', { class: 'b-whours', title: t('next') }, hours) : null,
         h('div', { class: 'b-wdays b-week' }, [1, 2, 3, 4, 5, 6].filter(i => dl.time && dl.time[i]).map(i => day(i, true))));
     }
     let failed = 0;
