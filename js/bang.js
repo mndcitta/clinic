@@ -82,11 +82,13 @@ window.Bang = (function () {
 .bang .b-vid .vt{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:1.2em .9em .5em;color:#fff;font-size:.9em;
   background:linear-gradient(transparent,rgba(0,0,0,.65));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .bang .b-vid .vt:empty{display:none}
+.bang .b-vid .poster{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .bang .b-vid .play{position:absolute;left:50%;top:50%;width:4.4em;height:3.1em;transform:translate(-50%,-50%);z-index:3;border-radius:.85em;
   background:rgba(230,33,23,.92);box-shadow:0 .25em .9em rgba(0,0,0,.45);pointer-events:none}
 .bang .b-vid .play::after{content:'';position:absolute;left:50%;top:50%;transform:translate(-38%,-50%);
   border-style:solid;border-width:.78em 0 .78em 1.35em;border-color:transparent transparent transparent #fff}
 .bang .b-vid .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:2.5em 1em 1em;color:#bbb}
+.bang .b-card.big.b-vid{position:fixed;inset:0;border:0;border-radius:0;z-index:8}
 .bang .b-card.big.b-vid h3{font-size:.55em}
 .bang .b-card.big.b-vid .vt{font-size:.5em}
 .bang .b-card.big.b-vid .empty{font-size:.6em}
@@ -197,7 +199,8 @@ window.Bang = (function () {
     // Chạm phóng to: phát lần lượt các video; hết 1 vòng thì tự trở về ô nhỏ (ghim = phát mãi).
     // Giữ 1 thẻ <video> suốt (vẽ lại màn hình không làm giật video).
     const vid = h('video', { muted: '', playsinline: '', preload: 'metadata' }), vTitle = h('div', { class: 'vt' }), vEmpty = h('div', { class: 'empty' });
-    const vBtn = h('div', { class: 'play' });
+    const vBtn = h('div', { class: 'play' }), vImg = h('img', { class: 'poster', alt: '' });
+    vImg.hidden = true;
     vid.muted = true;
     const vHead = head('video'), vidCard = h('div', { class: 'b-card b-grow b-vid' }, vHead, vEmpty);
     let vids = [], vIdx = 0, vKey = null, vFail = 0, vBig = null, vStart = 0;
@@ -303,16 +306,64 @@ window.Bang = (function () {
       if (place !== d.place) { place = d.place; loadWx(); }
     }
     const vSrc = v => { vTitle.textContent = v.t || ''; if (vid.getAttribute('src') !== v.u) { vid.setAttribute('src', v.u); return true; } return false; };
-    function vPlay() {                     // phóng to: phát từ đầu
+    // Ảnh đại diện: thử vài thời điểm trong video, chọn khung hình rõ nhất (không quá tối / quá sáng, nhiều chi tiết),
+    // dùng 1 thẻ <video> riêng để không ảnh hưởng video đang phát. Làm lần lượt từng video, giữ trong bộ nhớ.
+    const posters = {};
+    let posterJob = Promise.resolve();
+    const makePoster = u => (posterJob = posterJob.then(() => posters[u] ? null : new Promise(done => {
+      const pv = document.createElement('video'), cv = document.createElement('canvas'), x = cv.getContext('2d', { willReadFrequently: true });
+      let cands = [], best = null, bestScore = -1e9, over = false;
+      const finish = () => {
+        if (over) return; over = true; clearTimeout(tm);
+        pv.removeAttribute('src'); pv.load();
+        if (best) { posters[u] = best; vShowPoster(); }
+        done();
+      };
+      const tm = setTimeout(finish, 60000);
+      pv.muted = true; pv.preload = 'auto';
+      pv.addEventListener('loadedmetadata', () => {
+        const d = isFinite(pv.duration) ? pv.duration : 10;
+        cands = [0.1, 0.2, 0.3, 0.42, 0.55, 0.7].map(f => Math.max(0.3, Math.min(d - 0.3, d * f)));
+        pv.currentTime = cands.shift();
+      });
+      pv.addEventListener('seeked', () => {
+        try {
+          cv.width = 64; cv.height = 36; x.drawImage(pv, 0, 0, 64, 36);
+          const px = x.getImageData(0, 0, 64, 36).data;
+          let s = 0, s2 = 0, n = 0;
+          for (let i = 0; i < px.length; i += 4) { const l = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]; s += l; s2 += l * l; n++; }
+          const m = s / n, sd = Math.sqrt(Math.max(0, s2 / n - m * m));
+          const score = sd - (m < 60 ? (60 - m) * 1.5 : 0) - (m > 200 ? (m - 200) * 1.5 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            cv.width = 640; cv.height = Math.round(640 * (pv.videoHeight || 360) / (pv.videoWidth || 640));
+            x.drawImage(pv, 0, 0, cv.width, cv.height);
+            best = cv.toDataURL('image/jpeg', 0.82);
+          }
+        } catch (e) {}
+        if (cands.length) pv.currentTime = cands.shift(); else finish();
+      });
+      pv.addEventListener('error', finish);
+      pv.src = u;
+    })));
+    function vShowPoster() {
+      if (vBig !== false || !vids.length) return;
+      const p = posters[vids[vIdx].u];
+      if (p) vImg.src = p;
+      vImg.hidden = !p;
+    }
+    function vPlay() {                     // phóng to: phát từ đầu (cả khung hình video, không cắt)
+      vImg.hidden = true; vid.hidden = false;
       if (!vSrc(vids[vIdx])) vid.currentTime = 0;
       vid.loop = vids.length === 1 && zoomed === vidCard && vidCard.classList.contains('pin');
       const p = vid.play(); if (p && p.catch) p.catch(() => {});
     }
-    function vPoster() {                   // ô nhỏ: dừng ở 1 khung hình (giây thứ 3, video ngắn thì 20%) làm ảnh đại diện
-      vid.pause(); vid.loop = false;
-      vSrc(vids[vIdx]);
-      const seek = () => { try { vid.currentTime = Math.min(3, (vid.duration || 5) * 0.2); } catch (e) {} };
-      if (vid.readyState >= 1) seek(); else vid.addEventListener('loadedmetadata', seek, { once: true });
+    function vPoster() {                   // ô nhỏ: ảnh đại diện phủ kín ô (video dừng, ẩn)
+      vid.pause(); vid.loop = false; vid.hidden = true;
+      const v = vids[vIdx];
+      vTitle.textContent = v.t || '';
+      vShowPoster();
+      makePoster(v.u);
     }
     // đổi chế độ khi phóng to / thu nhỏ (gọi mỗi lần vẽ lại)
     function vMode() {
@@ -355,7 +406,8 @@ window.Bang = (function () {
         const cur = vids[vIdx];
         vids = list;
         const keep = cur ? vids.findIndex(v => v.u === cur.u) : -1;   // video đang phát còn trong danh sách -> phát tiếp, không tua lại
-        if (!vidCard.contains(vid)) vidCard.replaceChildren(vHead, vid, vBtn, vTitle);
+        if (!vidCard.contains(vid)) vidCard.replaceChildren(vHead, vImg, vid, vBtn, vTitle);
+        for (const v of vids) makePoster(v.u);   // chuẩn bị sẵn ảnh đại diện cho mọi video
         if (keep >= 0) { vIdx = keep; vTitle.textContent = vids[keep].t || ''; }
         else { vIdx = 0; vBig = null; }   // video đang hiện đã bị bỏ -> chọn lại
         if (vStart >= vids.length) vStart = 0;

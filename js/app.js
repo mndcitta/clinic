@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.62';
+const APP_VERSION = 'Clinic 0.63';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
