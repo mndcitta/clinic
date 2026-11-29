@@ -17,7 +17,12 @@ window.Bang = (function () {
 .bang .b-time{font-size:2.6em;font-weight:300;font-variant-numeric:tabular-nums;color:var(--ink)}
 .bang .b-date{color:var(--muted);font-size:.95em}
 .bang .b-off{color:#b3261e;font-size:.8em}
-.bang .b-main{display:grid;grid-template-columns:2.1fr 1fr 1fr;gap:1.1em;padding:1.1em 1.4em;min-height:0}
+.bang .b-main{display:grid;grid-template-columns:2.1fr 1fr 1fr;gap:1.1em;padding:1.1em 1.4em;min-height:0;position:relative}
+.bang .b-main .b-card{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.bang .b-card.big{position:absolute;inset:1.1em 1.4em;z-index:5;font-size:1.45em;box-shadow:0 .4em 2em rgba(0,0,0,.25)}
+.bang .b-card.big.b-qr{justify-content:center}
+.bang .b-card.big.b-qr img{width:auto;height:min(60vh,100%);max-width:100%}
+.bang .b-card.big .b-wdays{gap:.8em}
 .bang .b-col{display:flex;flex-direction:column;gap:1.1em;min-height:0;min-width:0}
 .bang .b-card{background:var(--card);border:1px solid var(--line);border-radius:.8em;padding:.8em 1em;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .bang .b-grow{flex:1 1 0}
@@ -150,6 +155,18 @@ window.Bang = (function () {
         h('div', { class: 'b-col' }, qr, h('div', { class: 'b-card b-grow' }, h('h3', {}, 'Thời tiết'), wxBox))),
       opt.onClose && h('button', { class: 'b-x', title: 'Đóng', onclick: () => opt.onClose() }, '✕'));
     root.append(box);
+    // Chạm 1 vùng: phóng to vùng đó phủ hết phần dưới thanh tiêu đề; chạm lần nữa (hoặc sau 2 phút) trở về như cũ
+    let zoomed = null, zoomTimer = null;
+    const unzoom = () => { if (zoomed) zoomed.classList.remove('big'); zoomed = null; clearTimeout(zoomTimer); };
+    box.querySelector('.b-main').addEventListener('click', e => {
+      const card = e.target.closest('.b-card');
+      if (!card) return;
+      const again = card === zoomed;
+      unzoom();
+      if (!again) { zoomed = card; card.classList.add('big'); zoomTimer = setTimeout(() => { unzoom(); if (last) render(last); }, 120000); }
+      if (last) render(last);   // vẽ lại để danh sách hiện thêm dòng khi phóng to / bớt khi thu nhỏ
+    });
+    const lim = n => (zoomed ? 60 : n);
 
     const tick = () => {
       const d = new Date();
@@ -178,7 +195,7 @@ window.Bang = (function () {
       name.replaceChildren('Chào mừng quý khách', h('small', {}, 'Welcome'));
       const now = Date.now();
       nServe.textContent = d.serving.length; nWait.textContent = d.waiting.length; nUp.textContent = d.upcoming.length;
-      serve.replaceChildren(...(d.serving.length ? d.serving.slice(0, 12).map(a => {
+      serve.replaceChildren(...(d.serving.length ? d.serving.slice(0, lim(12)).map(a => {
         const left = a.end_at ? Math.round((a.end_at - now) / 60000) : null;
         const t = left != null && left > 0 ? `còn ${left}′` : `${Math.max(0, Math.round((now - a.start_at) / 60000))}′`;
         return h('div', { class: 'b-s' }, h('span', { class: 't' }, t), h('div', { class: 'c' }, mask(a.customer)),
@@ -188,17 +205,17 @@ window.Bang = (function () {
       if (d.serving.length) fit(serve, d.serving.length, 'div');
       const row = a => h('li', {}, h('span', { class: 'tm' }, hm(a.start_at)),
         h('div', { class: 'bd' }, h('b', {}, mask(a.customer)), h('div', {}, [a.service, a.staff].filter(Boolean).join(' · '))));
-      list(waitL, d.waiting, 7, row, 'Không có khách chờ');
-      list(upL, d.upcoming, 7, row, 'Chưa có lịch trong 2 giờ tới');
+      list(waitL, d.waiting, lim(7), row, 'Không có khách chờ');
+      list(upL, d.upcoming, lim(7), row, 'Chưa có lịch trong 2 giờ tới');
       // đội ngũ: đang làm (có khách đang phục vụ) / chuẩn bị (khách đã đến hoặc hẹn trong 30 phút)
       const ppl = new Map();
       const add = (n, title, st, what) => { if (n && (!ppl.has(n) || st === 'busy')) ppl.set(n, { title, st, what }); };
       for (const a of d.serving) { add(a.staff, a.staff_title, 'busy', a.service); add(a.doctor, 'BS', 'busy', a.service); }
       for (const a of d.waiting.concat(d.upcoming.filter(a => a.start_at - now < 30 * 60000))) add(a.staff, a.staff_title, 'prep', a.service);
       const staff = [...ppl.entries()].sort((x, y) => (x[1].st > y[1].st ? 1 : -1));
-      list(staffL, staff, 9, ([n, p]) => h('li', {}, h('div', { class: 'bd', title: p.what || '' }, h('b', {}, who(n, p.title))),
+      list(staffL, staff, lim(9),([n, p]) => h('li', {}, h('div', { class: 'bd', title: p.what || '' }, h('b', {}, who(n, p.title))),
         h('span', { class: 'st ' + p.st }, p.st === 'busy' ? 'Đang làm' : 'Chuẩn bị')), 'Chưa có ca đang làm');
-      list(bonusL, d.bonus_yesterday, 8, b => h('li', {}, h('span', { class: 'star' }, '★'), h('div', { class: 'bd' }, h('b', {}, who(b.name, b.title))),
+      list(bonusL, d.bonus_yesterday, lim(8),b => h('li', {}, h('span', { class: 'star' }, '★'), h('div', { class: 'bd' }, h('b', {}, who(b.name, b.title))),
         h('span', { class: 'k' }, `${b.n} lượt`)), 'Chưa có');
       off.textContent = opt.showOff && !d.on ? 'Màn hình đang tắt trong cài đặt' : '';
       if (qrFor !== d.spa_code && window.qrcode) {
