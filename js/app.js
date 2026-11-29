@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.66';
+const APP_VERSION = 'Clinic 0.67';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1805,8 +1805,11 @@ function branchCard(owner) {
       if (b.id && !window.confirm(`Bỏ chi nhánh "${b.name}"? Lịch hẹn cũ vẫn giữ nguyên.`)) return;
       items.splice(i, 1); if (b.id) save().catch(() => {}); else draw();
     } }, '✕');
+    // 1 dòng: tên | thời tiết | ✕ (màn hình hẹp thì nút thời tiết xuống dòng)
+    name.style.flex = '1 1 12em';
+    wxBtn.style.whiteSpace = 'nowrap';
     return h('div', { class: 'card', style: 'margin:0;display:grid;gap:6px' },
-      h('div', { class: 'row', style: 'gap:6px;flex-wrap:nowrap;align-items:center' }, name, del), wxBtn, wx);
+      h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' }, name, wxBtn, del), wx);
   };
   const draw = () => {
     box.replaceChildren(...(owner ? items.map(row) : []));
