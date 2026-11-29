@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.51';
+const APP_VERSION = 'Clinic 0.52';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -133,6 +133,20 @@ function defaultSpa() {
   try { const s = localStorage.getItem('spa-mac-dinh'); if (s && s.length === 6) return s; } catch {}
   return DEFAULT_SPA;
 }
+// Quét nhầm mã khi kết nối: giải thích đó là mã gì và phải lấy mã nào
+function wrongPairQR(txt) {
+  const s = String(txt || '');
+  const install = /github\.io\/(clinic|spa-connect)/i.test(s) || /[?&](clinic|spa)=/i.test(s);
+  if (!install && !/^\d{5}$|^NB\d{3}$/i.test(s.trim())) return toast('Không phải mã kết nối của Clinic', true);
+  sheet(install ? 'Đây là mã cài app' : 'Đây là mã khách hàng', h('div', { style: 'display:grid;gap:10px' },
+    h('p', {}, install
+      ? 'Mã "QR cài app" chỉ để mở / cài app, dùng chung cho mọi người nên không kết nối (đăng nhập) được.'
+      : 'Đây là mã khách hàng (trên thẻ thành viên) để lễ tân tra hồ sơ, không dùng để kết nối app.'),
+    h('p', {}, h('b', {}, 'Để kết nối máy này, cần mã kết nối riêng (dùng 1 lần):')),
+    h('ul', { style: 'margin:0;padding-left:20px;display:grid;gap:6px' },
+      h('li', {}, h('b', {}, 'Nhân viên: '), 'quản trị vào Thiết bị → "+ Ghép máy nhân viên" → máy này bấm "📷 Quét mã QR" và quét mã hiện ra.'),
+      h('li', {}, h('b', {}, 'Khách hàng: '), 'lễ tân mở hồ sơ khách → "📱 Kết nối app" → máy khách quét mã hiện ra. Hoặc khách bấm "🔳 Hiện mã cho lễ tân quét".'))));
+}
 // Mã ghép trong chuỗi quét được: link ".../?ghep=XXXXXX-XXXXXX" hoặc chính mã
 function pairCodeFrom(txt) {
   const s = String(txt || '').trim();
@@ -190,7 +204,7 @@ function screenPair(msg) {
     h('p', { class: 'muted small' }, 'Mỗi máy chỉ cần kết nối một lần. Chọn cách tiện nhất:'),
     h('button', { class: 'btn', onclick: () => qrCamera('Quét mã QR của lễ tân', txt => {
       const c = pairCodeFrom(txt);
-      if (!c) return toast('Không phải mã kết nối của Clinic', true);
+      if (!c) return wrongPairQR(txt);
       code.value = c; typed.open = true; pairNow();
     }) }, '📷 Quét mã QR'),
     h('button', { class: 'btn ghost', onclick: () => showMyCode(name.value.trim()) }, '🔳 Hiện mã cho lễ tân quét'),
@@ -1097,8 +1111,9 @@ async function vDevices(el) {
     const left = h('p', { class: 'small muted' });
     const tm = setInterval(() => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); left.textContent = T(s ? `Hết hạn sau ${Math.floor(s / 60)}:${pad(s % 60)}` : 'Đã hết hạn'); if (!s) clearInterval(tm); }, 1000);
     sheet(purpose === 'customer' ? 'Mã ghép máy cho khách' : 'Mã ghép máy nhân viên', h('div', { style: 'display:grid;gap:10px;text-align:center' },
+      h('div', { class: 'qr' }, qrImg(APP_URL + '?ghep=' + r.code)),
       h('div', { class: 'big', style: 'font-size:30px' }, r.code), left,
-      h('p', { class: 'small muted' }, 'Trên máy mới: mở app Clinic → nhập mã này. Mã chỉ dùng được một lần.')));
+      h('p', { class: 'small muted' }, 'Trên máy mới: mở app → "📷 Quét mã QR" và quét mã này (hoặc gõ mã 12 ký tự). Máy chưa có app: quét bằng camera điện thoại để mở app rồi kết nối luôn. Mã chỉ dùng được một lần.')));
   }).catch(() => {});
   el.replaceChildren(h('div', { class: 'card' },
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => code('staff') }, '+ Ghép máy nhân viên'), h('button', { class: 'btn ghost', onclick: () => code('customer') }, '+ Ghép máy khách'),
