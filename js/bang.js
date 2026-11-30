@@ -92,6 +92,8 @@ window.Bang = (function () {
 .bang .b-card.big.b-vid h3{font-size:.55em}
 .bang .b-card.big.b-vid .vt{font-size:.5em}
 .bang .b-card.big.b-vid .empty{font-size:.6em}
+.bang .b-vid h3,.bang .b-vid .vt,.bang .b-vid.pin::after{transition:opacity .8s}
+.bang .b-vid.big.quiet h3,.bang .b-vid.big.quiet .vt,.bang .b-vid.big.quiet.pin::after{opacity:0}
 .bang .b-x{position:absolute;bottom:.5em;right:.5em;border:0;background:var(--line);color:var(--ink);border-radius:50%;width:2.2em;height:2.2em;font-size:1em;cursor:pointer;z-index:9}
 @media (max-aspect-ratio:1/1){.bang:not(.fit){font-size:clamp(11px,1.3vh,26px)}.bang:not(.fit) .b-main{grid-template-columns:1fr 1fr}.bang:not(.fit) .b-col.main{grid-column:1/-1}}
 /* xem truoc trong app: dung khung 1280x720 nhu man hinh Pi, thu nho cho vua; dien thoai cam doc -> xoay ngang */
@@ -209,6 +211,15 @@ window.Bang = (function () {
     vid.muted = true;
     const vHead = head('video'), vidCard = h('div', { class: 'b-card b-grow b-vid', 'data-k': 'video' }, vHead, vEmpty);
     let vids = [], vIdx = 0, vKey = null, vFail = 0, vBig = null, vStart = 0;
+    // Phóng to video: chữ + dấu ghim hiện 4 giây rồi mờ đi (video chưa chạy thì giữ, 1 giây sau xem lại).
+    // Hiện lại khi phóng to, khi ghim và khi sang video khác.
+    let vQuiet = null;
+    const vHide = () => {
+      if (zoomed !== vidCard) return;
+      if (!vids.length || vid.paused || vid.readyState < 3) { vQuiet = setTimeout(vHide, 1000); return; }
+      vidCard.classList.add('quiet');
+    };
+    const vLabels = () => { clearTimeout(vQuiet); vidCard.classList.remove('quiet'); if (zoomed === vidCard) vQuiet = setTimeout(vHide, 4000); };
     const main = h('div', { class: 'b-main' },
       h('div', { class: 'b-col main' },
         h('div', { class: 'b-card b-grow', 'data-k': 'serving' }, head('serving', h('span', { class: 'dot' }), nServe), serve),
@@ -246,12 +257,13 @@ window.Bang = (function () {
     let zoomed = null, zoomTimer = null, lastTap = 0, lastCard = null;
     // vùng đang ghim được nhớ trong trình duyệt của màn hình phụ -> tải lại / mất điện / khởi động lại vẫn ghim như cũ
     const PIN_KEY = 'bang-ghim', savePin = k => { if (!opt.reloadOnUpdate) return; try { if (k) localStorage.setItem(PIN_KEY, k); else localStorage.removeItem(PIN_KEY); } catch (e) {} };
-    const unzoom = () => { if (zoomed) zoomed.classList.remove('big', 'pin'); zoomed = null; main.classList.remove('zoom'); clearTimeout(zoomTimer); savePin(''); };
+    const unzoom = () => { if (zoomed) zoomed.classList.remove('big', 'pin'); zoomed = null; main.classList.remove('zoom'); clearTimeout(zoomTimer); savePin(''); vLabels(); };
     const redraw = () => { if (last) render(last); drawWx(); };
     const zoom = (card, pin) => {
       zoomed = card; card.classList.add('big'); card.classList.toggle('pin', !!pin); main.classList.add('zoom');
       clearTimeout(zoomTimer);
       savePin(pin ? card.dataset.k : '');
+      vLabels();
       // vùng video: không hẹn 2 phút (video có thể dài hơn) - tự trở về khi phát hết 1 vòng
       if (!pin && card !== vidCard) zoomTimer = setTimeout(() => { unzoom(); redraw(); }, 120000);
     };
@@ -377,6 +389,7 @@ window.Bang = (function () {
     }
     function vPlay() {                     // phóng to: phát từ đầu (cả khung hình video, không cắt)
       vImg.hidden = true; vid.hidden = false;
+      vLabels();
       if (!vSrc(vids[vIdx])) vid.currentTime = 0;
       vid.loop = vids.length === 1 && zoomed === vidCard && vidCard.classList.contains('pin');
       const p = vid.play(); if (p && p.catch) p.catch(() => {});
@@ -496,7 +509,7 @@ window.Bang = (function () {
     applyTheme(box, logo, opt.theme);
     tick(); refresh();
     const t1 = setInterval(tick, 1000), t2 = setInterval(refresh, opt.every || 15000), t3 = setInterval(() => { if (place) loadWx(); }, 30 * 60000);
-    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(vRot); clearTimeout(zoomTimer); vid.pause(); if (fitNow) removeEventListener('resize', fitNow); (stage || box).remove(); }, get data() { return last; },
+    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(vRot); clearTimeout(zoomTimer); clearTimeout(vQuiet); vid.pause(); if (fitNow) removeEventListener('resize', fitNow); (stage || box).remove(); }, get data() { return last; },
       setTheme(k) { opt.theme = k; applyTheme(box, logo, k); } };
   }
   return { mount, weather, mask, THEMES, LANGS };
