@@ -34,6 +34,7 @@ const qs = new URLSearchParams(location.search);
 const ONLY = (qs.get('kenh') || '').split(',').filter(Boolean);           // thử: ?kenh=ntfy
 const NO_LAN = qs.get('noibo') === '0';                                     // thử: ?noibo=0
 const V4ONLY = qs.has('v4');                                                // thử: P2P chỉ IPv4
+const NO_VPN = qs.get('vpn') === '0';                                       // thử: ?vpn=0 (không đi Tailscale)
 const NO_P2P = qs.get('p2p') === '0';                                       // thử: ?p2p=0 (chỉ đi qua kênh Internet)
 const LIST = ONLY.length ? ALL_CHANNELS.filter(c => ONLY.includes(c.name)) : ALL_CHANNELS;
 const LAN_HTTP = 8080, LAN_HTTPS = 8443, LAN_WAIT = 1500, DEAD_MS = 7000, PROBE_MS = 10000;
@@ -118,16 +119,18 @@ let tStart = 0, firstWelcome = 0, switches = 0, reqId = 0;
 const pending = new Map();
 const parts = new Map();      // gói trả lời lớn đang ghép: pid -> {n, got, s[], at}
 const p2p = { pc: null, dc: null, state: 'off', sid: '', lastPong: 0, lastPing: 0, rtts: [], retryAt: 0, delay: 5000, timer: null, pair: '', note: 'chưa cần', tries: 0, opened: 0 };
-const lan = { ws: null, host: '', up: false, welcomed: false, rtts: [], lastPong: 0, lastPing: 0, helloAt: 0, state: 'chưa tìm', probing: false, scanning: false, lastProbe: 0, lastScan: 0, cut: false };
+const lan = { vpn: false, lastVpn: 0, ws: null, host: '', up: false, welcomed: false, rtts: [], lastPong: 0, lastPing: 0, helloAt: 0, state: 'chưa tìm', probing: false, scanning: false, lastProbe: 0, lastScan: 0, cut: false };
 
 const lanOk = () => lan.up && lan.welcomed && lan.ws && lan.ws.readyState === 1;
 const p2pOpen = () => p2p.state === 'open' && p2p.dc && p2p.dc.readyState === 'open';
 // P2P chi dung cho yeu cau SAU KHI da tra loi it nhat 1 ping (kenh mo nhung khong chuyen tin duoc -> khong lam mat yeu cau)
 const p2pReady = () => p2pOpen() && p2p.ok;
-function path() { return lanOk() ? 'lan' : p2pReady() ? 'p2p' : (active && active.welcomed) ? 'channel' : null; }
+// Thu tu duong: noi bo -> P2P -> Tailscale (lan.vpn: WebSocket toi dia chi 100.x cua may chu) -> kenh Internet cong cong
+const lanReal = () => lanOk() && !lan.vpn, vpnOk = () => lanOk() && lan.vpn;
+function path() { return lanReal() ? 'lan' : p2pReady() ? 'p2p' : vpnOk() ? 'vpn' : (active && active.welcomed) ? 'channel' : null; }
 function changed() {
   const p = path();
-  if (p !== lastPath) { if (lastPath && p) switches++; lastPath = p; log(`Đường dùng: ${p === 'lan' ? 'nội bộ ' + lan.host : p === 'p2p' ? 'P2P' : p ? 'kênh ' + active.name : '(chưa có)'}`); }
+  if (p !== lastPath) { if (lastPath && p) switches++; lastPath = p; log(`Đường dùng: ${p === 'lan' ? 'nội bộ ' + lan.host : p === 'p2p' ? 'P2P' : p === 'vpn' ? 'Tailscale ' + lan.host : p ? 'kênh ' + active.name : '(chưa có)'}`); }
   emit('state', diag());
 }
 
@@ -137,8 +140,9 @@ async function sendLAN(obj) { if (!lan.ws || lan.ws.readyState !== 1) return fal
 function sendP2P(obj) { if (!p2pOpen()) return false; obj.t = Date.now(); try { p2p.dc.send(JSON.stringify(obj)); return true; } catch { return false; } }
 async function sendVia(b, obj, qos = 1) { if (!b || !b.client || !b.up) return false; b.client.publish(await envFor(obj), qos); return true; }
 async function send(obj) {   // tra ve duong da gui: 'lan' | 'p2p' | 'ch' | false
-  if (lanOk() && await sendLAN(obj)) return 'lan';
+  if (lanReal() && await sendLAN(obj)) return 'lan';
   if (p2pReady() && sendP2P(obj)) return 'p2p';
+  if (vpnOk() && await sendLAN(obj)) return 'vpn';
   return (await sendVia(active, obj)) ? 'ch' : false;
 }
 
@@ -184,12 +188,14 @@ function onMsg(m, via) {
   }
   if (m.type === 'welcome') {
     if (Array.isArray(m.lan) && m.lan.length) { ident.lan = m.lan; }
+    if (Array.isArray(m.vpn)) ident.vpn = m.vpn.filter(a => /^100\./.test(a));
+    if (m.lanHttp) ident.http = m.lanHttp; if (m.lanHttps) ident.https = m.lanHttps;
     ident.spa_name = m.spa_name; ident.server_id = m.server_id; store.set('spa-id', ident);
     if (!firstWelcome) firstWelcome = Math.round(performance.now() - tStart);
     if (via === 'lan') {
       lan.welcomed = true; lan.lastPong = performance.now();
       lan.state = `${lan.host} · chào sau ${Math.round(performance.now() - lan.helloAt)} ms`;
-      if (p2p.state === 'open' || p2p.state === 'trying') failP2P('đã có mạng nội bộ', false);
+      if (!lan.vpn && (p2p.state === 'open' || p2p.state === 'trying')) failP2P('đã có mạng nội bộ', false);
       if (!internetStarted) { clearTimeout(internetTimer); internetTimer = setTimeout(() => ensureInternet('dự phòng'), 5000); }
     } else if (via !== 'p2p') {
       via.welcomed = true; via.lastPong = performance.now();
@@ -244,10 +250,11 @@ function tryWS(url, ms) {
     ws.onopen = () => fin(ws); ws.onerror = () => fin(null); ws.onclose = () => fin(null);
   });
 }
-function adoptLAN(ws, host) {
-  if (lanOk() || lan.cut) { try { ws.close(); } catch {} return; }
-  if (lan.ws && lan.ws !== ws) { try { lan.ws.close(); } catch {} }
-  lan.ws = ws; lan.host = host; lan.up = true; lan.welcomed = false; lan.state = `đã nối ${host}, chờ chào`;
+function adoptLAN(ws, host, isVpn) {
+  // dang di Tailscale ma tim thay mang noi bo that -> chuyen sang noi bo; nguoc lai thi giu
+  if ((lanOk() && !(lan.vpn && !isVpn)) || lan.cut) { try { ws.close(); } catch {} return; }
+  if (lan.ws && lan.ws !== ws) { const o = lan.ws; lan.ws = null; try { o.close(); } catch {} }
+  lan.ws = ws; lan.host = host; lan.vpn = !!isVpn; lan.up = true; lan.welcomed = false; lan.state = `đã nối ${isVpn ? 'Tailscale ' : ''}${host}, chờ chào`;
   ws.onmessage = e => onEnv(e.data, 'lan');
   ws.onclose = () => {
     if (lan.ws !== ws) return;
@@ -262,7 +269,7 @@ function adoptLAN(ws, host) {
   changed();
 }
 async function probeKnown() {
-  if (lan.probing || lanOk() || lan.cut) return false;
+  if (lan.probing || lanReal() || lan.cut) return false;
   const addrs = lanAddrs();
   if (!addrs.length) return false;
   lan.probing = true; lan.lastProbe = performance.now();
@@ -280,7 +287,7 @@ async function probeKnown() {
   return false;
 }
 async function scanSubnets() {
-  if (HTTP_PAGE || NO_LAN || lan.scanning || lanOk() || lan.cut) return;
+  if (HTTP_PAGE || NO_LAN || lan.scanning || lanReal() || lan.cut) return;
   const known = lanAddrs();
   const nets = [...new Set([...known.map(a => a.split('.').slice(0, 3).join('.')), '192.168.1', '192.168.0'])];
   lan.scanning = true; lan.lastScan = performance.now();
@@ -295,6 +302,23 @@ async function scanSubnets() {
   }
   lan.scanning = false;
   if (!lan.up) lan.state = 'không thấy máy chủ nội bộ';
+}
+// Tailscale: chi thu khi o xa (khong co noi bo) VA P2P khong duc lo duoc. Can VPN Tailscale bat tren ca may chu va dien thoai.
+const vpnAddrs = () => NO_VPN ? [] : ((ident && ident.vpn) || []);
+const vpnUrl = ip => HTTP_PAGE ? `ws://${ip}:${(ident && ident.http) || LAN_HTTP}/ws` : `wss://${ip}:${(ident && ident.https) || LAN_HTTPS}/ws`;
+async function probeVpn() {
+  const addrs = vpnAddrs();
+  if (!addrs.length || lan.probing || lanOk() || lan.cut) return;
+  lan.probing = true; lan.lastVpn = performance.now();
+  const found = await new Promise(res => {
+    let left = addrs.length, won = false;
+    for (const ip of addrs) tryWS(vpnUrl(ip), 6000).then(ws => {
+      if (ws && !won) { won = true; res({ ws, ip }); } else if (ws) ws.close();
+      if (--left === 0 && !won) res(null);
+    });
+  });
+  lan.probing = false;
+  if (found) { log(`Tailscale: nối được máy chủ ở ${found.ip}`); adoptLAN(found.ws, found.ip, true); }
 }
 function netChanged(why) {
   if (!running || lanOk() || lan.cut || lan.probing) return;
@@ -457,7 +481,8 @@ function loop() {
   if (lanOk()) {
     if (now - lan.lastPing >= 2000) { lan.lastPing = now; ping('lan'); }
     if (now - lan.lastPong > DEAD_MS) { log('Nội bộ: máy chủ không trả lời'); try { lan.ws.close(); } catch {} }
-  } else if (!lan.cut && !lan.up) {
+  }
+  if (!lan.cut && (!lan.up || lan.vpn) && !lanReal()) {
     if (now - lan.lastProbe > 6000) probeKnown();
     if (!HTTP_PAGE && !lan.probing && now - lan.lastScan > 180000 && now - tStart > 4000) scanSubnets();
   }
@@ -477,7 +502,9 @@ function loop() {
     b.lastProbe = now;
     if (!b.welcomed || b.ntfy) { b.helloAt = now; sendVia(b, { type: 'hello' }); } else ping(b);
   }
-  if (!NO_P2P && !lanOk() && active && active.welcomed && (p2p.state === 'off' || p2p.state === 'failed') && now >= p2p.retryAt) startP2P();
+  // o xa, P2P khong duc lo duoc -> thu Tailscale (moi 20 giay)
+  if (!lanOk() && !lan.up && !lan.probing && !p2pReady() && (NO_P2P || p2p.state === 'failed') && now - lan.lastVpn > 20000 && vpnAddrs().length) probeVpn();
+  if (!NO_P2P && !lanReal() && active && active.welcomed && (p2p.state === 'off' || p2p.state === 'failed') && now >= p2p.retryAt) startP2P();
   emit('state', diag());
 }
 
@@ -558,9 +585,9 @@ function diag() {
   const p = path();
   return {
     path: p, switches, firstWelcome,
-    pathName: p === 'lan' ? 'Mạng nội bộ' : p === 'p2p' ? 'P2P trực tiếp' : p ? `Kênh ${active.name}` : 'Chưa kết nối',
+    pathName: p === 'lan' ? 'Mạng nội bộ' : p === 'p2p' ? 'P2P trực tiếp' : p === 'vpn' ? 'Tailscale (VPN)' : p ? `Kênh ${active.name}` : 'Chưa kết nối',
     rtt: p === 'lan' ? median(lan.rtts) : p === 'p2p' ? median(p2p.rtts) : p ? median(active.rtts) : null,
-    detail: p === 'lan' ? `thẳng tới PC ${lan.host}, không qua Internet` : p === 'p2p' ? p2p.pair : p ? 'qua máy chuyển tiếp công cộng, đã mã hóa' : '',
+    detail: p === 'lan' ? `thẳng tới PC ${lan.host}, không qua Internet` : p === 'vpn' ? `qua VPN Tailscale tới ${lan.host} (P2P không đục lỗ được)` : p === 'p2p' ? p2p.pair : p ? 'qua máy chuyển tiếp công cộng, đã mã hóa' : '',
     lan: { state: lan.cut ? 'đã cắt thử' : lan.state, ok: lanOk(), busy: lan.up || lan.probing || lan.scanning, rtt: median(lan.rtts) },
     p2p: { state: p2p.state, note: p2p.note, rtt: median(p2p.rtts) },
     channels: brokers.map(b => ({ name: b.name, kind: b.ntfy ? 'ntfy' : b.nostr ? 'Nostr' : 'MQTT', up: b.up, welcomed: b.welcomed, failed: b.failed, active: b === active, state: b.state, rtt: median(b.rtts) })),
