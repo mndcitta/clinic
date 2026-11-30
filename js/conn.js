@@ -122,7 +122,9 @@ const lan = { ws: null, host: '', up: false, welcomed: false, rtts: [], lastPong
 
 const lanOk = () => lan.up && lan.welcomed && lan.ws && lan.ws.readyState === 1;
 const p2pOpen = () => p2p.state === 'open' && p2p.dc && p2p.dc.readyState === 'open';
-function path() { return lanOk() ? 'lan' : p2pOpen() ? 'p2p' : (active && active.welcomed) ? 'channel' : null; }
+// P2P chi dung cho yeu cau SAU KHI da tra loi it nhat 1 ping (kenh mo nhung khong chuyen tin duoc -> khong lam mat yeu cau)
+const p2pReady = () => p2pOpen() && p2p.ok;
+function path() { return lanOk() ? 'lan' : p2pReady() ? 'p2p' : (active && active.welcomed) ? 'channel' : null; }
 function changed() {
   const p = path();
   if (p !== lastPath) { if (lastPath && p) switches++; lastPath = p; log(`Đường dùng: ${p === 'lan' ? 'nội bộ ' + lan.host : p === 'p2p' ? 'P2P' : p ? 'kênh ' + active.name : '(chưa có)'}`); }
@@ -134,7 +136,11 @@ async function envFor(obj) { obj.t = Date.now(); return seal('d', ident.dev, dev
 async function sendLAN(obj) { if (!lan.ws || lan.ws.readyState !== 1) return false; lan.ws.send(await envFor(obj)); return true; }
 function sendP2P(obj) { if (!p2pOpen()) return false; obj.t = Date.now(); try { p2p.dc.send(JSON.stringify(obj)); return true; } catch { return false; } }
 async function sendVia(b, obj, qos = 1) { if (!b || !b.client || !b.up) return false; b.client.publish(await envFor(obj), qos); return true; }
-async function send(obj) { return (lanOk() && await sendLAN(obj)) || sendP2P(obj) || sendVia(active, obj); }
+async function send(obj) {   // tra ve duong da gui: 'lan' | 'p2p' | 'ch' | false
+  if (lanOk() && await sendLAN(obj)) return 'lan';
+  if (p2pReady() && sendP2P(obj)) return 'p2p';
+  return (await sendVia(active, obj)) ? 'ch' : false;
+}
 
 // ---------- nhận ----------
 async function onEnv(raw, via) {
@@ -157,6 +163,7 @@ function onMsg(m, via) {
     const o = via === 'p2p' ? p2p : via === 'lan' ? lan : via;
     o.rtts.push(Math.round(performance.now() - p.t)); if (o.rtts.length > 20) o.rtts.shift();
     o.lastPong = performance.now();
+    if (via === 'p2p' && !p2p.ok) { p2p.ok = true; p2p.delay = 5000; log('P2P đã trả lời ping - dùng P2P'); changed(); }
     emit('state', diag());
     return;
   }
@@ -210,8 +217,11 @@ function request(op, args = {}, timeoutMs = 15000) {
     if (!path()) return reject(new Error('Chưa kết nối được máy chủ'));
     const id = ++reqId;
     const timer = setTimeout(() => { pending.delete(id); reject(new Error('Máy chủ không trả lời, thử lại')); }, timeoutMs);
-    pending.set(id, { resolve, reject, timer });
-    if (!(await send({ type: 'api', id, op, args }))) { pending.delete(id); clearTimeout(timer); reject(new Error('Mất kết nối, thử lại')); }
+    const msg = { type: 'api', id, op, args };
+    const p = { resolve, reject, timer, msg, via: null };
+    pending.set(id, p);
+    p.via = await send(msg);
+    if (!p.via) { pending.delete(id); clearTimeout(timer); reject(new Error('Mất kết nối, thử lại')); }
   });
 }
 
@@ -370,9 +380,15 @@ function ensureInternet(why) {
 }
 
 // ---------- P2P ----------
+// Dia chi VPN Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48): qua 5G kenh P2P mo duoc nhung khong chuyen tin -> luon bo
+const VPN_ADDR = a => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a) || /^fd7a:115c:a1e0:/i.test(a);
 function onlyV4(sdp) {
-  if (!V4ONLY) return sdp;
-  return sdp.split(/\r?\n/).filter(l => { if (!l.startsWith('a=candidate:')) return true; const a = l.split(' ')[4] || ''; return !a.includes(':') && !a.endsWith('.local') && !/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a); }).join('\r\n');
+  return sdp.split(/\r?\n/).filter(l => {
+    if (!l.startsWith('a=candidate:')) return true;
+    const a = l.split(' ')[4] || '';
+    if (VPN_ADDR(a)) return false;
+    return !V4ONLY || (!a.includes(':') && !a.endsWith('.local'));
+  }).join('\r\n');
 }
 function waitGathering(pc, ms) {
   return new Promise(res => { if (pc.iceGatheringState === 'complete') return res(); const t = setTimeout(res, ms); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); res(); } }); });
@@ -389,7 +405,8 @@ async function startP2P() {
   dc.onopen = () => {
     if (p2p.pc !== pc) return;
     clearTimeout(p2p.timer);
-    p2p.state = 'open'; p2p.lastPong = performance.now(); p2p.delay = 5000; p2p.opened = Math.round(performance.now() - t0);
+    p2p.state = 'open'; p2p.ok = false; p2p.lastPong = performance.now(); p2p.opened = Math.round(performance.now() - t0);
+    p2p.lastPing = 0;   // ping ngay de xac nhan kenh chuyen tin duoc
     p2p.note = p2p.pair || 'đã mở';
     log(`P2P mở sau ${p2p.opened} ms`); changed();
   };
@@ -411,7 +428,11 @@ async function onAnswer(m) {
 }
 function closePC() { clearTimeout(p2p.timer); const pc = p2p.pc; p2p.pc = null; p2p.dc = null; if (pc) { try { pc.close(); } catch {} } }
 function failP2P(why, retry = true) {
-  const wasOpen = p2p.state === 'open';
+  const wasOpen = p2p.state === 'open' && p2p.ok;   // mo ma chua tra loi ping nao = coi nhu that bai (lui thoi gian thu lai)
+  if (p2p.ok) p2p.delay = 5000;
+  p2p.ok = false;
+  // yeu cau dang cho tra loi qua P2P -> gui lai qua kenh Internet
+  for (const [, q] of pending) if (q.via === 'p2p' && q.msg) sendVia(active, q.msg).then(okv => { if (okv) q.via = 'ch'; });
   closePC();
   p2p.state = retry ? 'failed' : 'off';
   if (!wasOpen) p2p.delay = Math.min(p2p.delay * 2, 120000);
@@ -445,7 +466,7 @@ function loop() {
     if (now - p2p.lastPong > DEAD_MS) failP2P(`${Math.round((now - p2p.lastPong) / 1000)} giây không trả lời`);
   }
   if (active && active.up) {
-    const main = !lanOk() && !p2pOpen(), c = cfg(active);
+    const main = !lanOk() && !p2pReady(), c = cfg(active);
     if (now - active.lastPing >= (main ? c.mainPing : c.bakPing)) { active.lastPing = now; ping(active); }
     if (active.lastPong && now - active.lastPong > (main ? c.mainDead : c.bakDead)) { active.welcomed = false; active.state = 'không trả lời'; failover('kênh không trả lời'); }
     const better = active && pickBest(active);
