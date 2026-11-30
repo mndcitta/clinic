@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.73';
+const APP_VERSION = 'Clinic 0.74';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1674,11 +1674,16 @@ async function vSystem(el) {
     if (sy) {
       const g = sy.google || {};
       const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${m} phút trước` : m < 2880 ? `${Math.round(m / 60)} giờ trước` : `${Math.round(m / 1440)} ngày trước`; };
+      // máy chủ đang tắt mà đã biết card mạng: nút "Bật máy" (kể cả máy chưa thấy từ lúc máy này khởi động)
+      const canWake = new Set((sy.wake || []).map(x => x.id));
+      const unseen = (sy.wake || []).filter(x => !sy.peers.some(p => p.id === x.id));
+      const unseenRows = unseen.map(x => h('div', {}, `⚪ ${x.name || x.id.slice(0, 8)} — đang tắt hoặc mất liên lạc`, wakeBtn(x)));
       cards.push(h('div', { class: 'card' }, h('h2', {}, 'Máy chủ & sao lưu'),
         h('dl', { class: 'kv' },
           h('dt', {}, 'Máy này'), h('dd', {}, `${sy.server_name}${sy.leader ? ' · đang trực' : ''}`, verOf(sy.verl), srvNote(sy.note)),
-          h('dt', {}, 'Máy chủ khác'), h('dd', {}, sy.peers.length ? sy.peers.map(p => h('div', {},
-            `${p.alive ? '🟢' : '⚪'} ${p.name || p.id.slice(0, 8)} — ${p.alive ? 'đồng bộ qua ' + p.via : 'mất liên lạc ' + p.seen_s + ' giây'}`, verOf(p.verl), srvNote(p.note))) : 'Chưa có (1 máy chủ)'),
+          h('dt', {}, 'Máy chủ khác'), h('dd', {}, sy.peers.length || unseen.length ? [sy.peers.map(p => h('div', {},
+            `${p.alive ? '🟢' : '⚪'} ${p.name || p.id.slice(0, 8)} — ${p.alive ? 'đồng bộ qua ' + p.via : 'mất liên lạc ' + p.seen_s + ' giây'}`, verOf(p.verl), srvNote(p.note),
+            !p.alive && canWake.has(p.id) ? wakeBtn(p) : null)), unseenRows] : 'Chưa có (1 máy chủ)'),
           h('dt', {}, 'Google Drive'), h('dd', {}, !g.configured ? 'Chưa cài (chạy google-drive.bat trên máy chủ)'
             : !g.enabled ? 'Đang tắt' : [
               h('div', {}, `Nhật ký: ${g.journal_up ? 'đưa lên ' + ago(g.journal_up) : 'chưa đưa lên'}${g.pending ? ` · còn ${g.pending} thay đổi chờ` : ' · đã đủ'}`),
@@ -1694,6 +1699,33 @@ async function vSystem(el) {
     cards.push(h('details', { class: 'card' }, h('summary', {}, T('Nhật ký kỹ thuật')), h('pre', { class: 'log' }, S.log.slice(-120).map(T).join('\n'))));
   }
   el.replaceChildren(...cards);
+}
+// Bật 1 máy chủ đang tắt (Wake-on-LAN): máy chủ đang kết nối + các máy chủ khác gửi gói đánh thức, rồi chờ tới khi thấy
+// máy đó sống lại (tối đa 4 phút). Gói đánh thức không có trả lời nên chỉ biết kết quả khi máy chủ kia chạy.
+function wakeBtn(p) {
+  const name = p.name || p.id.slice(0, 8), st = h('div', { class: 'small' });
+  const btn = h('button', { class: 'btn ghost small' }, '⏻ Bật máy');
+  btn.onclick = async () => {
+    if (!window.confirm(T(`Gửi lệnh bật máy "${name}"?`))) return;
+    btn.disabled = true;
+    try {
+      const r = await api('server.wake', { server_id: p.id });
+      const t0 = Date.now();
+      let up = false;
+      while (!up && Date.now() - t0 < 240000 && st.isConnected) {
+        st.textContent = T(r.nets > 0 ? `Đã gửi lệnh. Đang chờ máy chạy… ${Math.round((Date.now() - t0) / 1000)} giây (máy bật thường mất 1–3 phút)`
+          : `Máy chủ đang kết nối không gửi được, đã nhờ máy chủ khác gửi. Đang chờ… ${Math.round((Date.now() - t0) / 1000)} giây`);
+        await new Promise(res => setTimeout(res, 5000));
+        const s = await api('sync.status', {}, true).catch(() => null);      // đang đổi máy chủ / mất mạng: thử lại
+        up = !!s && (s.server_id === p.id || s.peers.some(x => x.id === p.id && x.alive));
+      }
+      if (!st.isConnected) return;
+      st.textContent = T(up ? '🟢 Máy chủ đã chạy' : 'Chưa thấy máy chủ chạy sau 4 phút. Kiểm tra: máy có điện và cắm dây mạng cùng mạng với Pi, đã bật Wake-on-LAN (BIOS + Windows), và máy chủ được đặt tự chạy.');
+      if (up) toast(`${name} đã chạy`);
+    } catch (e) { st.textContent = e.message; }
+    finally { btn.disabled = false; }
+  };
+  return h('div', { style: 'display:grid;gap:4px;justify-items:start;margin:4px 0 8px' }, btn, st);
 }
 // ---------- Màn hình thông tin (chạy toàn màn hình trên máy chủ phụ) ----------
 // board_on = danh sách mã máy chủ được bật màn hình (đồng bộ giữa các máy chủ); place = "Tên|vĩ độ|kinh độ" (thời tiết)
