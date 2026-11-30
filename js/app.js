@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.71';
+const APP_VERSION = 'Clinic 0.72';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1793,9 +1793,13 @@ function placeSearch(onPick, initial) {
 // Chi nhánh (Hệ thống): quản trị thêm / đổi tên / chọn nơi xem thời tiết / bỏ; mọi máy chọn "máy này ở chi nhánh nào"
 function branchCard(owner) {
   let items = branches().map(b => ({ ...b }));
-  const box = h('div', { style: 'display:grid;gap:8px' }), mine = h('div');
-  const save = () => api('branches.save', { list: items.filter(b => b.name).map(b => ({ id: b.id || '', name: b.name, place: b.place || '' })) })
-    .then(l => { S.biz = { ...S.biz, branches: l }; items = l.map(b => ({ ...b })); draw(); toast('Đã lưu chi nhánh'); });
+  const box = h('div', { style: 'display:grid;gap:8px' }), mine = h('div'), offBox = h('div');
+  // lưu xong: tải lại thông tin (gồm cả chi nhánh đã bỏ) để vẽ mục "Chi nhánh đã bỏ"
+  const save = msg => api('branches.save', { list: items.filter(b => b.name).map(b => ({ id: b.id || '', name: b.name, place: b.place || '' })) })
+    .then(l => {
+      S.biz = { ...S.biz, branches: l }; items = l.map(b => ({ ...b })); draw(); toast(msg || 'Đã lưu chi nhánh');
+      return api('spa.info', {}, true).then(bz => { S.biz = bz; draw(); }).catch(() => {});
+    });
   const row = (b, i) => {
     const name = h('input', { value: b.name || '', placeholder: 'Tên chi nhánh, VD: Số 10 Hàng Vôi', style: 'flex:1;min-width:0' });
     name.onchange = () => { const v = name.value.trim(), old = b.name; if (!v) { name.value = old || ''; return; } b.name = v; save().catch(() => { b.name = old; name.value = old || ''; }); };
@@ -1805,9 +1809,19 @@ function branchCard(owner) {
       wx.hidden = !wx.hidden;
       if (!wx.childElementCount) wx.append(placeSearch((place, label) => { b.place = place; save().then(() => toast('Thời tiết ' + b.name + ': ' + label)).catch(() => {}); }, pn));
     } }, '🌤 ' + (pn ? 'Thời tiết: ' + pn : 'Chọn nơi xem thời tiết'));
-    const del = h('button', { class: 'btn ghost small', title: 'Bỏ chi nhánh', onclick: () => {
-      if (b.id && !window.confirm(`Bỏ chi nhánh "${b.name}"? Lịch hẹn cũ vẫn giữ nguyên.`)) return;
-      items.splice(i, 1); if (b.id) save().catch(() => {}); else draw();
+    // Bỏ chi nhánh: báo trước còn bao nhiêu thứ gắn với nó (dữ liệu không mất, khôi phục được ở mục "Chi nhánh đã bỏ")
+    const del = h('button', { class: 'btn ghost small', title: 'Bỏ chi nhánh', onclick: async () => {
+      if (!b.id) { items.splice(i, 1); draw(); return; }
+      const u = await api('branches.usage', { id: b.id }).catch(() => null);
+      if (!u) return;
+      const parts = [u.upcoming && `• ${u.upcoming} lịch hẹn sắp tới`, u.appts && `• ${u.appts} lịch hẹn (tính cả lịch đã qua)`,
+        u.staff && `• ${u.staff} nhân viên được chọn làm ở đây`, u.servers && `• ${u.servers} máy chủ / màn hình phụ đang gắn vào`,
+        u.videos && `• ${u.videos} video chọn phát ở đây`].filter(Boolean);
+      const msg = `Bỏ chi nhánh "${b.name}"?\n\n` + (parts.length
+        ? `Đang gắn với chi nhánh này:\n${parts.join('\n')}\n\nSau khi bỏ: lịch hẹn chỉ thấy khi chọn "Tất cả chi nhánh", máy chủ gắn vào coi như chưa gắn.\n\n`
+        : 'Chưa có gì gắn với chi nhánh này.\n\n') + 'Không mất dữ liệu: khôi phục được ở mục "Chi nhánh đã bỏ".';
+      if (!window.confirm(msg)) return;
+      items.splice(i, 1); save('Đã bỏ chi nhánh ' + b.name).catch(() => {});
     } }, '✕');
     // 1 dòng: tên | thời tiết | ✕ (màn hình hẹp thì nút thời tiết xuống dòng)
     name.style.flex = '1 1 12em';
@@ -1817,6 +1831,12 @@ function branchCard(owner) {
   };
   const draw = () => {
     box.replaceChildren(...(owner ? items.map(row) : []));
+    // chi nhánh đã bỏ: khôi phục = trở lại y như cũ (cùng mã -> lịch hẹn, nhân viên, máy chủ, video tự gắn lại)
+    const off = owner ? ((S.biz && S.biz.branches_off) || []) : [];
+    offBox.replaceChildren(...(off.length ? [h('details', { class: 'typed', style: 'margin-top:8px' }, h('summary', {}, `Chi nhánh đã bỏ (${off.length})`),
+      h('div', { style: 'display:grid;gap:6px;margin-top:6px' }, off.map(x => h('div', { class: 'row', style: 'align-items:center;gap:8px' },
+        h('span', { style: 'flex:1;min-width:0' }, x.name),
+        h('button', { class: 'btn ghost small', onclick: () => { items.push({ id: x.id, name: x.name, place: x.place || '' }); save('Đã khôi phục ' + x.name).catch(() => {}); } }, '↺ Khôi phục')))))] : []));
     // máy này ở chi nhánh nào (từ 2 chi nhánh): tự điền khi đặt lịch, lọc tab Lịch hẹn
     if (branches().length > 1) {
       const sel = branchSelect(myBranch(), '— Chưa chọn —');
@@ -1828,7 +1848,7 @@ function branchCard(owner) {
   return h('div', { class: 'card' }, h('h2', {}, '🏢 Chi nhánh'),
     owner && h('p', { class: 'small muted', style: 'margin:0 0 8px' }, 'Mỗi lịch hẹn thuộc 1 chi nhánh. Màn hình phụ của máy chủ ở chi nhánh nào chỉ hiện khách chi nhánh đó, thời tiết theo nơi của chi nhánh. Chỉ có 1 chi nhánh thì app tự chọn, không cần làm gì thêm.'),
     box, mine,
-    owner && h('button', { class: 'btn ghost', style: 'margin-top:8px', onclick: () => { items.push({ name: '' }); draw(); const ins = box.querySelectorAll('input'); if (ins.length) ins[ins.length - 1].focus(); } }, '＋ Thêm chi nhánh'));
+    owner && h('button', { class: 'btn ghost', style: 'margin-top:8px', onclick: () => { items.push({ name: '' }); draw(); const ins = box.querySelectorAll('input'); if (ins.length) ins[ins.length - 1].focus(); } }, '＋ Thêm chi nhánh'), offBox);
 }
 // Giao diện màn hình phụ (chung cho mọi màn hình): đổi là các màn hình tự đổi trong khoảng 15 giây
 function themeField(b) {
