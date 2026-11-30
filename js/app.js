@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.68';
+const APP_VERSION = 'Clinic 0.69';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1704,7 +1704,7 @@ async function screensSheet() {
   const refreshBtn = h('button', { class: 'btn ghost' }, '↻ Làm mới');
   sheet('Màn hình phụ', h('div', { style: 'display:grid;gap:12px' },
     h('p', { class: 'small muted', style: 'margin:0' }, 'Màn hình thông tin treo tại các điểm: khách đang làm / đang chờ / sắp tới, bác sĩ & nhân viên, mã QR cài app, thời tiết, video giới thiệu dịch vụ. Bật thì máy đó tự mở toàn màn hình (khoảng 15 giây), tắt thì tự đóng.'),
-    list, extra), [refreshBtn, h('button', { class: 'btn ghost', onclick: boardView }, '🖥 Xem màn hình tại đây')]);
+    list, extra), [refreshBtn, h('button', { class: 'btn ghost', onclick: () => boardView() }, '🖥 Xem màn hình máy đang kết nối')]);
   const shots = {};   // giữ ảnh đã chụp khi bấm Làm mới
   async function load() {
     const [sy, b] = await Promise.all([api('sync.status'), api('board.get')]);
@@ -1762,7 +1762,11 @@ function screenRow(s, on, shots, b) {
   return h('div', { class: 'card', style: 'margin:0;display:grid;gap:8px' },
     h('div', {}, h('b', {}, s.name), s.here ? h('span', { class: 'small muted' }, ' (máy đang kết nối)') : null, h('div', { class: 'small' }, st), vst),
     h('div', { class: 'row', style: 'align-items:center;gap:12px' },
-      h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, cb, h('span', {}, 'Bật màn hình thông tin')), shotBtn),
+      h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, cb, h('span', {}, 'Bật màn hình thông tin')), shotBtn,
+      h('button', { class: 'btn ghost small', title: 'Xem trước nội dung màn hình phụ của máy chủ này', onclick: () => {
+        const bid = ((b && b.server_branch) || {})[s.id];
+        boardView({ id: s.id, name: s.name, branch: bid ? ((bl.find(x => x.id === bid) || {}).name || '') : '' });
+      } }, '👁 Xem')),
     brRow, bright, pic);
 }
 // Tìm nơi xem thời tiết (Open-Meteo, không cần khóa) -> onPick("Tên|vĩ độ|kinh độ", nhãn đầy đủ)
@@ -1948,10 +1952,14 @@ function videoField(b) {
       h('label', { style: 'display:flex;gap:8px;align-items:center;cursor:pointer' }, snd, h('span', {}, 'Phát có tiếng'))),
     prog);
 }
-function boardView() {
+// Xem trước màn hình phụ của 1 máy chủ (s = {id, name}; không có = máy đang kết nối): đúng khung 1280x720 như trên Pi,
+// thu nhỏ vừa màn hình; điện thoại cầm dọc thì khung tự xoay ngang cho to nhất
+function boardView(s) {
+  if (s && s.target) s = null;   // gọi từ nút (tham số là sự kiện bấm)
   let m = null;
   const close = () => { if (m) m.stop(); m = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
-  m = Bang.mount(document.body, { load: () => api('board.get'), every: 20000, onClose: close });
+  const who = 'Màn hình của: ' + (s ? s.name : 'máy chủ đang kết nối') + (s && s.branch ? ' · ' + s.branch : '');
+  m = Bang.mount(document.body, { load: () => api('board.get', s ? { server_id: s.id } : {}), every: 20000, onClose: close, fit: true, who });
   try { document.documentElement.requestFullscreen().catch(() => {}); } catch (e) {}
 }
 // Giao diện hiển thị: [tên tiếng Việt, tên tiếng Anh, màu thanh trạng thái]

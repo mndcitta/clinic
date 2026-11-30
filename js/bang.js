@@ -93,7 +93,12 @@ window.Bang = (function () {
 .bang .b-card.big.b-vid .vt{font-size:.5em}
 .bang .b-card.big.b-vid .empty{font-size:.6em}
 .bang .b-x{position:absolute;bottom:.5em;right:.5em;border:0;background:var(--line);color:var(--ink);border-radius:50%;width:2.2em;height:2.2em;font-size:1em;cursor:pointer;z-index:9}
-@media (max-aspect-ratio:1/1){.bang{font-size:clamp(11px,1.3vh,26px)}.bang .b-main{grid-template-columns:1fr 1fr}.bang .b-col.main{grid-column:1/-1}}
+@media (max-aspect-ratio:1/1){.bang:not(.fit){font-size:clamp(11px,1.3vh,26px)}.bang:not(.fit) .b-main{grid-template-columns:1fr 1fr}.bang:not(.fit) .b-col.main{grid-column:1/-1}}
+/* xem truoc trong app: dung khung 1280x720 nhu man hinh Pi, thu nho cho vua; dien thoai cam doc -> xoay ngang */
+.bang-stage{position:fixed;inset:0;background:#000;z-index:9000;overflow:hidden;touch-action:none}
+.bang.fit{position:absolute;inset:auto;left:0;top:0;width:1280px;height:720px;font-size:16.2px;transform-origin:0 0}
+.bang-stage>.b-x{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));z-index:9002;border:0;background:rgba(255,255,255,.88);color:#111;border-radius:50%;width:40px;height:40px;font-size:18px;cursor:pointer}
+.bang-stage>.b-who{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom));z-index:9001;color:#ccc;font:13px system-ui,sans-serif;background:rgba(0,0,0,.6);padding:4px 10px;border-radius:12px;pointer-events:none}
 `;
   // Giao diện màn hình phụ (quản trị chọn trong app: Màn hình phụ → Giao diện). dark: dùng logo chữ MND nền trong suốt.
   // thứ tự biến: bg, card, card2, ink, muted, gold, gold2, line, live, wait, rain, on
@@ -217,8 +222,23 @@ window.Bang = (function () {
     const box = h('div', { class: 'bang' },
       h('div', { class: 'b-top' }, logo, name, h('div', { class: 'b-clock' }, h('div', { class: 'b-dt' }, date, time), off)),
       main,
-      opt.onClose && h('button', { class: 'b-x', title: 'Đóng', onclick: () => opt.onClose() }, '✕'));
-    root.append(box);
+      opt.onClose && !opt.fit && h('button', { class: 'b-x', title: 'Đóng', onclick: () => opt.onClose() }, '✕'));
+    // opt.fit: xem truoc dung kich thuoc man hinh Pi (1280x720), thu nho vua man hinh; cam doc thi xoay 90 do cho to nhat
+    let stage = null, fitNow = null;
+    if (opt.fit) {
+      box.classList.add('fit');
+      stage = h('div', { class: 'bang-stage' }, box, opt.who && h('div', { class: 'b-who' }, opt.who),
+        opt.onClose && h('button', { class: 'b-x', title: 'Đóng', onclick: () => opt.onClose() }, '✕'));
+      fitNow = () => {
+        const W = innerWidth, H = innerHeight, rot = H > W * 1.1;
+        const s = rot ? Math.min(H / 1280, W / 720) : Math.min(W / 1280, H / 720);
+        box.style.transform = rot ? `translate(${(W + 720 * s) / 2}px,${(H - 1280 * s) / 2}px) rotate(90deg) scale(${s})`
+          : `translate(${(W - 1280 * s) / 2}px,${(H - 720 * s) / 2}px) scale(${s})`;
+      };
+      fitNow();
+      addEventListener('resize', fitNow);
+      root.append(stage);
+    } else root.append(box);
 
     // Chạm 1 vùng: phóng to vùng đó phủ hết phần dưới thanh tiêu đề (các vùng khác ẩn đi);
     // chạm lần nữa (hoặc sau 2 phút) trở về như cũ
@@ -476,7 +496,7 @@ window.Bang = (function () {
     applyTheme(box, logo, opt.theme);
     tick(); refresh();
     const t1 = setInterval(tick, 1000), t2 = setInterval(refresh, opt.every || 15000), t3 = setInterval(() => { if (place) loadWx(); }, 30 * 60000);
-    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(vRot); clearTimeout(zoomTimer); vid.pause(); box.remove(); }, get data() { return last; },
+    return { stop() { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(vRot); clearTimeout(zoomTimer); vid.pause(); if (fitNow) removeEventListener('resize', fitNow); (stage || box).remove(); }, get data() { return last; },
       setTheme(k) { opt.theme = k; applyTheme(box, logo, k); } };
   }
   return { mount, weather, mask, THEMES, LANGS };
