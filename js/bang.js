@@ -192,7 +192,7 @@ window.Bang = (function () {
     const logo = h('img', { class: 'b-logo', src: 'logo.png', alt: '' });
     const serve = h('div', { class: 'b-serve' }), nServe = h('span', { class: 'n' });
     const waitL = h('ul'), nWait = h('span', { class: 'n' }), upL = h('ul'), nUp = h('span', { class: 'n' });
-    const staffL = h('ul'), qr = h('div', { class: 'b-card b-qr' }), wxBox = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0' });
+    const staffL = h('ul'), qr = h('div', { class: 'b-card b-qr', 'data-k': 'qr' }), wxBox = h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0' });
     const T = {};   // tiêu đề các vùng (đổi theo ngôn ngữ)
     const head = (k, ...extra) => (T[k] = h('span', {}), h('h3', {}, ...extra.slice(0, 1), T[k], ...extra.slice(1)));
     // Video giới thiệu dịch vụ. Ô nhỏ: ảnh đại diện (1 khung hình của video) + nút ▶, đổi video mỗi 20 giây.
@@ -202,18 +202,18 @@ window.Bang = (function () {
     const vBtn = h('div', { class: 'play' }), vImg = h('img', { class: 'poster', alt: '' });
     vImg.hidden = true;
     vid.muted = true;
-    const vHead = head('video'), vidCard = h('div', { class: 'b-card b-grow b-vid' }, vHead, vEmpty);
+    const vHead = head('video'), vidCard = h('div', { class: 'b-card b-grow b-vid', 'data-k': 'video' }, vHead, vEmpty);
     let vids = [], vIdx = 0, vKey = null, vFail = 0, vBig = null, vStart = 0;
     const main = h('div', { class: 'b-main' },
       h('div', { class: 'b-col main' },
-        h('div', { class: 'b-card b-grow' }, head('serving', h('span', { class: 'dot' }), nServe), serve),
+        h('div', { class: 'b-card b-grow', 'data-k': 'serving' }, head('serving', h('span', { class: 'dot' }), nServe), serve),
         h('div', { class: 'b-two' },
-          h('div', { class: 'b-card' }, head('waiting', h('span', { class: 'dot w' }), nWait), waitL),
-          h('div', { class: 'b-card' }, head('upcoming', null, nUp), upL))),
+          h('div', { class: 'b-card', 'data-k': 'waiting' }, head('waiting', h('span', { class: 'dot w' }), nWait), waitL),
+          h('div', { class: 'b-card', 'data-k': 'upcoming' }, head('upcoming', null, nUp), upL))),
       h('div', { class: 'b-col' },
-        h('div', { class: 'b-card b-grow b-staff', style: 'flex-grow:1.8' }, head('staff'), staffL),
+        h('div', { class: 'b-card b-grow b-staff', 'data-k': 'staff', style: 'flex-grow:1.8' }, head('staff'), staffL),
         vidCard),
-      h('div', { class: 'b-col' }, qr, h('div', { class: 'b-card b-grow b-wxc' }, head('weather'), wxBox)));
+      h('div', { class: 'b-col' }, qr, h('div', { class: 'b-card b-grow b-wxc', 'data-k': 'weather' }, head('weather'), wxBox)));
     const box = h('div', { class: 'bang' },
       h('div', { class: 'b-top' }, logo, name, h('div', { class: 'b-clock' }, h('div', { class: 'b-dt' }, date, time), off)),
       main,
@@ -224,11 +224,14 @@ window.Bang = (function () {
     // chạm lần nữa (hoặc sau 2 phút) trở về như cũ
     // Chạm nhanh 2 lần (như nhấp đúp): phóng to và GHIM (📌, không tự trở về); chạm 1 lần để trở về.
     let zoomed = null, zoomTimer = null, lastTap = 0, lastCard = null;
-    const unzoom = () => { if (zoomed) zoomed.classList.remove('big', 'pin'); zoomed = null; main.classList.remove('zoom'); clearTimeout(zoomTimer); };
+    // vùng đang ghim được nhớ trong trình duyệt của màn hình phụ -> tải lại / mất điện / khởi động lại vẫn ghim như cũ
+    const PIN_KEY = 'bang-ghim', savePin = k => { if (!opt.reloadOnUpdate) return; try { if (k) localStorage.setItem(PIN_KEY, k); else localStorage.removeItem(PIN_KEY); } catch (e) {} };
+    const unzoom = () => { if (zoomed) zoomed.classList.remove('big', 'pin'); zoomed = null; main.classList.remove('zoom'); clearTimeout(zoomTimer); savePin(''); };
     const redraw = () => { if (last) render(last); drawWx(); };
     const zoom = (card, pin) => {
       zoomed = card; card.classList.add('big'); card.classList.toggle('pin', !!pin); main.classList.add('zoom');
       clearTimeout(zoomTimer);
+      savePin(pin ? card.dataset.k : '');
       // vùng video: không hẹn 2 phút (video có thể dài hơn) - tự trở về khi phát hết 1 vòng
       if (!pin && card !== vidCard) zoomTimer = setTimeout(() => { unzoom(); redraw(); }, 120000);
     };
@@ -456,8 +459,16 @@ window.Bang = (function () {
         h('div', { class: 'b-wdays b-week' }, [1, 2, 3, 4, 5, 6].filter(i => dl.time && dl.time[i]).map(i => day(i, true))));
     }
     let failed = 0;
+    let pinDone = false;
+    function restorePin() {             // lần vẽ đầu: ghim lại vùng đã ghim trước khi tải lại
+      if (pinDone || !opt.reloadOnUpdate) return;
+      pinDone = true;
+      let k = null; try { k = localStorage.getItem(PIN_KEY); } catch (e) {}
+      const c = k && main.querySelector(`.b-card[data-k="${k}"]`);
+      if (c) { zoom(c, true); redraw(); }
+    }
     async function refresh() {
-      try { render(await opt.load()); failed = 0; } catch (e) {
+      try { render(await opt.load()); failed = 0; restorePin(); } catch (e) {
         failed++;
         if (failed > 1) off.textContent = t('lost');
       }
