@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.75';
+const APP_VERSION = 'Clinic 0.76';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1696,8 +1696,8 @@ async function vSystem(el) {
               h('div', {}, `Nhật ký: ${g.journal_up ? 'đưa lên ' + ago(g.journal_up) : 'chưa đưa lên'}${g.pending ? ` · còn ${g.pending} thay đổi chờ` : ' · đã đủ'}`),
               h('div', {}, `Ảnh chụp toàn bộ: mỗi ${g.every_h} giờ · lần cuối ${g.last ? ago(g.last) : 'chưa có'}`),
               g.error && h('div', { style: 'color:var(--bad)' }, '⚠ ' + g.error)])),
-        h('p', { class: 'small muted' }, 'Thêm máy chủ: cài bản đóng gói trên máy mới bằng dữ liệu sao lưu của Clinic — các máy tự tìm nhau (cùng mạng nội bộ hoặc qua Internet) và đồng bộ liên tục. Một máy hỏng, máy còn lại vẫn phục vụ đầy đủ.'),
-        h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: screensSheet }, '🖥 Màn hình phụ'),
+        h('p', { class: 'small muted' }, 'Các máy chủ tự tìm nhau (cùng mạng nội bộ hoặc qua Internet) và đồng bộ liên tục. Một máy hỏng, máy còn lại vẫn phục vụ đầy đủ.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn ghost', onclick: addServerSheet }, '➕ Thêm máy chủ'), h('button', { class: 'btn ghost', onclick: screensSheet }, '🖥 Màn hình phụ'),
           S.me.role === 'sysadmin' && h('button', { class: 'btn ghost', onclick: trashSheet }, '🗑 Thùng rác (dữ liệu đã xóa)'))));
     }
   }
@@ -1706,6 +1706,73 @@ async function vSystem(el) {
     cards.push(h('details', { class: 'card' }, h('summary', {}, T('Nhật ký kỹ thuật')), h('pre', { class: 'log' }, S.log.slice(-120).map(T).join('\n'))));
   }
   el.replaceChildren(...cards);
+}
+// Thêm máy chủ mới bằng OTP (join.c): mở bằng mật khẩu (10 phút) -> máy mới hiện OTP -> nhập OTP ở đây -> máy mới được cấp khóa.
+// Đóng bảng này = ngừng nhận ngay. Ô đang gõ được giữ nguyên khi danh sách tự cập nhật.
+function addServerSheet() {
+  const pw = h('input', { type: 'password', autocomplete: 'current-password' });
+  const net = h('input', { type: 'checkbox', style: 'width:auto;flex:none' });
+  const openBtn = h('button', { class: 'btn' }, 'Bắt đầu thêm máy');
+  const note = h('div', { class: 'small', role: 'status' }), left = h('b', { class: 'mono' }), how = h('div', { class: 'small' });
+  const list = h('div', { style: 'display:grid;gap:10px' }), empty = h('p', { class: 'small muted' }, 'Đang chờ máy mới…');
+  const hist = h('div', { class: 'small muted' });
+  const closed = h('div', { style: 'display:grid;gap:10px' },
+    h('p', { class: 'small' }, 'Máy được thêm sẽ có TOÀN BỘ dữ liệu và khóa của spa. Chỉ thêm máy do spa quản lý.'),
+    field('Mật khẩu của bạn', pw),
+    h('label', { class: 'small', style: 'display:flex;gap:8px;align-items:center' }, net, h('span', {}, 'Cho phép qua Internet (chỉ bật khi máy mới ở mạng khác)')),
+    openBtn);
+  const opened = h('div', { style: 'display:none;gap:10px' },
+    h('div', {}, h('span', {}, 'Tự đóng sau '), left), how, list, empty,
+    h('p', { class: 'small', style: 'color:var(--bad)' }, 'Chỉ nhập OTP bạn đọc trực tiếp trên máy mới, hoặc trong tiện ích đang cài đúng máy đó. Người khác gọi hoặc nhắn OTP cho bạn: KHÔNG nhập.'));
+  const box = h('div', { style: 'display:grid;gap:12px' }, note, closed, opened, hist);
+  sheet('Thêm máy chủ', box);
+  let isOpen = false, srv = '', rows = new Map(), busyNow = false;
+  const row = x => {
+    const otp = h('input', { inputmode: 'numeric', autocomplete: 'off', placeholder: '0000 0000', maxlength: 11, class: 'big mono', 'aria-label': T('OTP trên máy mới') });
+    const t = h('span', { class: 'small muted' }), btn = h('button', { class: 'btn' }, 'Cho phép');
+    otp.addEventListener('input', () => { const d = otp.value.replace(/\D/g, '').slice(0, 8); otp.value = d.length > 4 ? d.slice(0, 4) + ' ' + d.slice(4) : d; });
+    otp.addEventListener('keydown', e => { if (e.key === 'Enter') btn.click(); });
+    btn.onclick = () => {
+      if (otp.value.replace(/\D/g, '').length !== 8) return toast('OTP gồm 8 số', true);
+      busyNow = true;
+      busy(btn, api('server.join_approve', { sid: x.sid, otp: otp.value }).then(show).catch(() => {}).finally(() => { busyNow = false; tick(); }));
+    };
+    const el = h('div', { class: 'card', style: 'display:grid;gap:8px;margin:0' },
+      h('div', {}, h('b', { style: 'overflow-wrap:anywhere' }, x.name || '?'), ' ', h('span', { class: 'small muted' }, x.via === 'Internet' ? T('qua Internet') : x.via)),
+      field('OTP trên máy mới', otp), h('div', { class: 'row between' }, t, btn));
+    return { el, t };
+  };
+  function show(s) {
+    if (srv && s.server_name !== srv && isOpen && !s.open) s.last = '! ' + T('App vừa chuyển sang máy chủ khác nên việc thêm máy đã dừng. Hãy mở lại.');
+    if (!s.open || !isOpen) srv = s.server_name;
+    isOpen = s.open;
+    closed.style.display = s.open || s.sending ? 'none' : 'grid'; opened.style.display = s.open ? 'grid' : 'none';
+    const bad = (s.last || '').startsWith('!');
+    note.textContent = s.sending ? T('OTP đúng, đang gửi khóa…') : T((s.last || '').replace(/^!\s*/, ''));
+    note.style.color = bad ? 'var(--bad)' : 'var(--good, inherit)'; note.hidden = !note.textContent;
+    left.textContent = `${Math.floor(s.left_s / 60)}:${pad(s.left_s % 60)}`;
+    how.textContent = T(s.net ? `Trên máy mới: chạy phần xin khóa và nhập mã spa ${s.spa} (hoặc bấm Enter nếu cùng mạng nội bộ).` : 'Trên máy mới (cùng mạng nội bộ): chạy phần xin khóa rồi bấm Enter. OTP sẽ hiện trên máy đó.');
+    const now = new Set(s.list.map(x => x.sid));
+    for (const [k, r] of rows) if (!now.has(k)) { r.el.remove(); rows.delete(k); }
+    for (const x of s.list) {
+      if (!rows.has(x.sid)) { const r = row(x); rows.set(x.sid, r); list.append(r.el); }
+      rows.get(x.sid).t.textContent = T(`OTP còn ${Math.max(0, x.left_s)} giây`);
+    }
+    empty.hidden = !!s.list.length;
+    hist.replaceChildren(...(s.log || []).slice(-5).reverse().map(x => h('div', {}, `${dmy(x.at)} · ${x.by} → ${x.name} (${x.via})`)));
+    if (hist.childNodes.length) hist.prepend(h('div', {}, h('b', {}, T('Đã cấp khóa gần đây'))));
+  }
+  const tick = () => { if (!busyNow && box.isConnected) return Conn.request('server.join_state', {}).then(s => { if (!busyNow) show(s); }).catch(() => {}); };
+  openBtn.onclick = () => {
+    const p = pw.value; pw.value = '';
+    busy(openBtn, api('server.join_open', { password: p, net: net.checked }).then(s => { isOpen = false; show(s); }).catch(() => {}));
+  };
+  pw.addEventListener('keydown', e => { if (e.key === 'Enter') openBtn.click(); });
+  tick();
+  const tm = setInterval(() => {
+    if (!box.isConnected) { clearInterval(tm); if (isOpen) Conn.request('server.join_close', {}).catch(() => {}); return; }
+    tick();
+  }, 2000);
 }
 // Bật 1 máy chủ đang tắt (Wake-on-LAN): máy chủ đang kết nối + các máy chủ khác gửi gói đánh thức, rồi chờ tới khi thấy
 // máy đó sống lại (tối đa 4 phút). Gói đánh thức không có trả lời nên chỉ biết kết quả khi máy chủ kia chạy.

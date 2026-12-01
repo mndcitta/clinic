@@ -198,8 +198,16 @@ const EN = {
   'Nhật ký kỹ thuật': 'Technical log', 'Đã gỡ ghép máy.': 'Device unpaired.', 'Giao diện': 'Theme', 'Ngôn ngữ': 'Language',
   'Lần đầu dùng mạng nội bộ, mỗi máy cần cài chứng chỉ của Clinic một lần (ở Clinic, cùng mạng với máy chủ). Chưa cài thì app vẫn chạy qua Internet.':
     'To use the local network, each device installs the clinic certificate once (at the clinic, on the same network as the server). Without it the app still works over the Internet.',
-  'Thêm máy chủ: cài bản đóng gói trên máy mới bằng dữ liệu sao lưu của Clinic — các máy tự tìm nhau (cùng mạng nội bộ hoặc qua Internet) và đồng bộ liên tục. Một máy hỏng, máy còn lại vẫn phục vụ đầy đủ.':
-    'Add a server: install the package on a new machine using the clinic backup — servers find each other (local network or Internet) and sync continuously. If one fails, the others keep serving.',
+  '➕ Thêm máy chủ': '➕ Add a server', 'Thêm máy chủ': 'Add a server', 'Bắt đầu thêm máy': 'Start adding a server', 'Đang chờ máy mới…': 'Waiting for the new server…',
+  'Máy được thêm sẽ có TOÀN BỘ dữ liệu và khóa của spa. Chỉ thêm máy do spa quản lý.': 'The added server gets ALL of the clinic\'s data and keys. Only add machines the clinic manages.',
+  'Mật khẩu của bạn': 'Your password', 'Cho phép qua Internet (chỉ bật khi máy mới ở mạng khác)': 'Allow over the Internet (only if the new server is on another network)',
+  'Tự đóng sau ': 'Closes in ', 'OTP trên máy mới': 'OTP shown on the new server', 'Cho phép': 'Allow', 'OTP gồm 8 số': 'The OTP has 8 digits', 'qua Internet': 'over the Internet',
+  'Chỉ nhập OTP bạn đọc trực tiếp trên máy mới, hoặc trong tiện ích đang cài đúng máy đó. Người khác gọi hoặc nhắn OTP cho bạn: KHÔNG nhập.': 'Only enter an OTP you read on the new server itself, or in the tool installing that server. If someone calls or texts you an OTP, do NOT enter it.',
+  'OTP đúng, đang gửi khóa…': 'Correct OTP, sending the keys…', 'Đã cấp khóa gần đây': 'Recently added',
+  'App vừa chuyển sang máy chủ khác nên việc thêm máy đã dừng. Hãy mở lại.': 'The app switched to another server, so adding was stopped. Please start again.',
+  'Trên máy mới (cùng mạng nội bộ): chạy phần xin khóa rồi bấm Enter. OTP sẽ hiện trên máy đó.': 'On the new server (same network): run the key request and press Enter. The OTP appears there.',
+  'Các máy chủ tự tìm nhau (cùng mạng nội bộ hoặc qua Internet) và đồng bộ liên tục. Một máy hỏng, máy còn lại vẫn phục vụ đầy đủ.':
+    'Servers find each other (local network or Internet) and sync continuously. If one fails, the others keep serving.',
   // đường kết nối (conn.js)
   'Mạng nội bộ': 'Local network', 'Đang kết nối': 'Connecting', 'Mất kết nối': 'Disconnected',
   '(chưa có)': '(none)', 'Chưa kết nối': 'Not connected', 'Chưa kết nối được máy chủ': 'Could not connect to the server yet',
