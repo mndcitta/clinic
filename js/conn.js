@@ -116,6 +116,7 @@ async function prepare(spa) { hex = (await sha256hex('spa-topic:' + spa)).slice(
 let brokers = [], active = null, seq = 0, sent = {}, seen = new Set(), seenQ = [];
 let running = false, tick = null, internetStarted = false, internetTimer = null, killed = null, lastPath = null;
 let tStart = 0, firstWelcome = 0, switches = 0, reqId = 0;
+const RID = rhex(8);         // mã yêu cầu không trùng giữa các lần mở app (trả lời cũ bị gửi lại không khớp nhầm yêu cầu mới)
 const pending = new Map();
 const parts = new Map();      // gói trả lời lớn đang ghép: pid -> {n, got, s[], at}
 const p2p = { pc: null, dc: null, state: 'off', sid: '', lastPong: 0, lastPing: 0, rtts: [], retryAt: 0, delay: 5000, timer: null, pair: '', note: 'chưa cần', tries: 0, opened: 0 };
@@ -139,12 +140,15 @@ async function envFor(obj) { obj.t = Date.now(); return seal('d', ident.dev, dev
 async function sendLAN(obj) { if (!lan.ws || lan.ws.readyState !== 1) return false; lan.ws.send(await envFor(obj)); return true; }
 function sendP2P(obj) { if (!p2pOpen()) return false; obj.t = Date.now(); try { p2p.dc.send(JSON.stringify(obj)); return true; } catch { return false; } }
 async function sendVia(b, obj, qos = 1) { if (!b || !b.client || !b.up) return false; b.client.publish(await envFor(obj), qos); return true; }
+// Yêu cầu gắn với phiên (ep) của máy chủ nhận nó: máy chủ khác / đã khởi động lại sẽ từ chối, không làm lần hai.
+const bind = (obj, o) => { if (obj.type === 'api') { if (o && o.ep) obj.ep = o.ep; else delete obj.ep; } return obj; };
 async function send(obj) {   // tra ve duong da gui: 'lan' | 'p2p' | 'ch' | false
-  if (lanReal() && await sendLAN(obj)) return 'lan';
-  if (p2pReady() && sendP2P(obj)) return 'p2p';
-  if (vpnOk() && await sendLAN(obj)) return 'vpn';
-  return (await sendVia(active, obj)) ? 'ch' : false;
+  if (lanReal() && await sendLAN(bind(obj, lan))) return 'lan';
+  if (p2pReady() && sendP2P(bind(obj, p2p))) return 'p2p';
+  if (vpnOk() && await sendLAN(bind(obj, lan))) return 'vpn';
+  return (await sendVia(active, bind(obj, active))) ? 'ch' : false;
 }
+const pathOf = via => via === 'p2p' ? p2p : via === 'lan' ? lan : via;
 
 // ---------- nhận ----------
 async function onEnv(raw, via) {
@@ -167,7 +171,8 @@ function onMsg(m, via) {
   if (m.type === 'pong') {
     const p = sent[m.seq]; if (!p || p.via !== via) return;
     delete sent[m.seq];
-    const o = via === 'p2p' ? p2p : via === 'lan' ? lan : via;
+    const o = pathOf(via);
+    o.ep = m.ep || '';
     o.rtts.push(Math.round(performance.now() - p.t)); if (o.rtts.length > 20) o.rtts.shift();
     o.lastPong = performance.now();
     if (via === 'p2p' && !p2p.ok) { p2p.ok = true; p2p.delay = 5000; log('P2P đã trả lời ping - dùng P2P'); changed(); }
@@ -190,6 +195,7 @@ function onMsg(m, via) {
     return;
   }
   if (m.type === 'welcome') {
+    pathOf(via).ep = m.ep || '';
     if (Array.isArray(m.lan) && m.lan.length) { ident.lan = m.lan; }
     if (Array.isArray(m.vpn)) ident.vpn = m.vpn.filter(a => /^100\./.test(a));
     if (m.lanHttp) ident.http = m.lanHttp; if (m.lanHttps) ident.https = m.lanHttps;
@@ -215,21 +221,29 @@ function onMsg(m, via) {
   } else if (m.type === 'api_res') {
     const p = pending.get(m.id);
     if (!p) return;
+    if (m.code === 'ep') {            // máy chủ chưa làm: phiên đã đổi. Chỉ tự gửi lại thao tác chỉ đọc (1 lần)
+      pathOf(via).ep = m.ep;
+      if (m.safe && !p.again) { p.again = true; send(p.msg).then(v => { if (v) p.via = v; }); return; }
+    }
     pending.delete(m.id); clearTimeout(p.timer);
     if (m.ok) p.resolve(m.data); else p.reject(new Error(m.error || 'Lỗi'));
   } else if (m.type === 'event') emit('event', m.topic);
 }
 
 // ---------- API ----------
+// chỉ dùng để chọn câu báo lỗi; máy chủ mới quyết định thao tác nào được làm lại (api_safe)
+const READ_OP = /\.(list|get|me|history|pkg_count|form_info|shot|usage|pending|summary|status|join_state|info|ca|profile|appointments|all|lookup|moves|put)$/;
 function request(op, args = {}, timeoutMs = 15000) {
   return new Promise(async (resolve, reject) => {
     if (!path()) return reject(new Error('Chưa kết nối được máy chủ'));
-    const id = ++reqId;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error('Máy chủ không trả lời, thử lại')); }, timeoutMs);
+    const id = `${RID}-${++reqId}`;
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(READ_OP.test(op) ? 'Máy chủ không trả lời, thử lại' : 'Máy chủ chưa trả lời. Hãy kiểm tra thao tác đã được lưu chưa trước khi làm lại.')); }, timeoutMs);
     const msg = { type: 'api', id, op, args };
     const p = { resolve, reject, timer, msg, via: null };
     pending.set(id, p);
     p.via = await send(msg);
+    // P2P đứt đúng lúc đang gửi (failP2P chưa kịp biết yêu cầu này): gửi lại, cùng id + ep nên máy chủ không làm lần hai
+    if (p.via === 'p2p' && !p2pOpen() && msg.ep && pending.has(id) && await sendVia(active, msg)) p.via = 'ch';
     if (!p.via) { pending.delete(id); clearTimeout(timer); reject(new Error('Mất kết nối, thử lại')); }
   });
 }
@@ -257,7 +271,7 @@ function adoptLAN(ws, host, isVpn) {
   // dang di Tailscale ma tim thay mang noi bo that -> chuyen sang noi bo; nguoc lai thi giu
   if ((lanOk() && !(lan.vpn && !isVpn)) || lan.cut) { try { ws.close(); } catch {} return; }
   if (lan.ws && lan.ws !== ws) { const o = lan.ws; lan.ws = null; try { o.close(); } catch {} }
-  lan.ws = ws; lan.host = host; lan.vpn = !!isVpn; lan.up = true; lan.welcomed = false; lan.state = `đã nối ${isVpn ? 'Tailscale ' : ''}${host}, chờ chào`;
+  lan.ws = ws; lan.ep = ''; lan.host = host; lan.vpn = !!isVpn; lan.up = true; lan.welcomed = false; lan.state = `đã nối ${isVpn ? 'Tailscale ' : ''}${host}, chờ chào`;
   ws.onmessage = e => onEnv(e.data, 'lan');
   ws.onclose = () => {
     if (lan.ws !== ws) return;
@@ -432,7 +446,7 @@ async function startP2P() {
   dc.onopen = () => {
     if (p2p.pc !== pc) return;
     clearTimeout(p2p.timer);
-    p2p.state = 'open'; p2p.ok = false; p2p.lastPong = performance.now(); p2p.opened = Math.round(performance.now() - t0);
+    p2p.state = 'open'; p2p.ok = false; p2p.ep = ''; p2p.lastPong = performance.now(); p2p.opened = Math.round(performance.now() - t0);
     p2p.lastPing = 0;   // ping ngay de xac nhan kenh chuyen tin duoc
     p2p.note = p2p.pair || 'đã mở';
     log(`P2P mở sau ${p2p.opened} ms`); changed();
@@ -458,8 +472,9 @@ function failP2P(why, retry = true) {
   const wasOpen = p2p.state === 'open' && p2p.ok;   // mo ma chua tra loi ping nao = coi nhu that bai (lui thoi gian thu lai)
   if (p2p.ok) p2p.delay = 5000;
   p2p.ok = false;
-  // yeu cau dang cho tra loi qua P2P -> gui lai qua kenh Internet
-  for (const [, q] of pending) if (q.via === 'p2p' && q.msg) sendVia(active, q.msg).then(okv => { if (okv) q.via = 'ch'; });
+  // yeu cau dang cho tra loi qua P2P -> gui lai qua kenh Internet, GIU NGUYEN id va ep: may chu da lam roi thi chi
+  // tra lai ket qua. Khong co ep (may chu cu, khong chong trung): khong gui lai, tranh lam 2 lan.
+  for (const [, q] of pending) if (q.via === 'p2p' && q.msg && q.msg.ep) sendVia(active, q.msg).then(okv => { if (okv) q.via = 'ch'; });
   closePC();
   p2p.state = retry ? 'failed' : 'off';
   if (!wasOpen) p2p.delay = Math.min(p2p.delay * 2, 120000);

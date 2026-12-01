@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.76';
+const APP_VERSION = 'Clinic 0.77';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -1724,7 +1724,8 @@ function addServerSheet() {
   const opened = h('div', { style: 'display:none;gap:10px' },
     h('div', {}, h('span', {}, 'Tự đóng sau '), left), how, list, empty,
     h('p', { class: 'small', style: 'color:var(--bad)' }, 'Chỉ nhập OTP bạn đọc trực tiếp trên máy mới, hoặc trong tiện ích đang cài đúng máy đó. Người khác gọi hoặc nhắn OTP cho bạn: KHÔNG nhập.'));
-  const box = h('div', { style: 'display:grid;gap:12px' }, note, closed, opened, hist);
+  const conf = h('div', { style: 'display:grid;gap:10px' });     // mã xác nhận: chỉ có sau khi OTP đúng
+  const box = h('div', { style: 'display:grid;gap:12px' }, note, conf, closed, opened, hist);
   sheet('Thêm máy chủ', box);
   let isOpen = false, srv = '', rows = new Map(), busyNow = false;
   const row = x => {
@@ -1748,7 +1749,12 @@ function addServerSheet() {
     isOpen = s.open;
     closed.style.display = s.open || s.sending ? 'none' : 'grid'; opened.style.display = s.open ? 'grid' : 'none';
     const bad = (s.last || '').startsWith('!');
-    note.textContent = s.sending ? T('OTP đúng, đang gửi khóa…') : T((s.last || '').replace(/^!\s*/, ''));
+    note.textContent = s.sending ? T('OTP đúng. Còn 1 bước: nhập mã xác nhận này trên máy mới.') : T((s.last || '').replace(/^!\s*/, ''));
+    conf.replaceChildren(...(s.confirm || []).map(x => h('div', { class: 'card', style: 'display:grid;gap:8px;margin:0' },
+      h('b', { style: 'overflow-wrap:anywhere' }, x.name || '?'), h('div', { class: 'small muted' }, T('Mã xác nhận')),
+      h('div', { class: 'big mono', style: 'font-size:2rem' }, x.code),
+      h('div', { class: 'small muted' }, T(`Còn ${Math.floor(x.left_s / 60)} phút ${x.left_s % 60} giây`)),
+      h('div', { class: 'small', style: 'color:var(--bad)' }, T('Chỉ tự nhập mã này trên đúng máy mới. Không đọc hoặc gửi mã cho người khác.')))));
     note.style.color = bad ? 'var(--bad)' : 'var(--good, inherit)'; note.hidden = !note.textContent;
     left.textContent = `${Math.floor(s.left_s / 60)}:${pad(s.left_s % 60)}`;
     how.textContent = T(s.net ? `Trên máy mới: chạy phần xin khóa và nhập mã spa ${s.spa} (hoặc bấm Enter nếu cùng mạng nội bộ).` : 'Trên máy mới (cùng mạng nội bộ): chạy phần xin khóa rồi bấm Enter. OTP sẽ hiện trên máy đó.');
