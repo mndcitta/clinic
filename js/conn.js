@@ -7,7 +7,7 @@
  *   p.<phiên>   xin ghép máy (khóa từ mã ghép)          q.<phiên>   máy chủ trả lời ghép máy
  *
  * Dùng:
- *   Conn.pair("K7PM2Q-X9RT4H", "iPhone Lan")  -> ghép máy (1 lần)
+ *   Conn.pair("K7PM2Q-XXXXX-XXXXX-XXXXX-XXXXX", "iPhone Lan")  -> ghép máy (1 lần)
  *   Conn.start()                              -> kết nối
  *   await Conn.request("customers.list", {q}) -> gọi API
  *   Conn.on("welcome" | "event" | "state" | "log", fn)
@@ -152,7 +152,10 @@ async function onEnv(raw, via) {
   if (!e) return;
   if (e.kind === 'q' && pairing && e.id === pairing.pid) {
     const m = await openEnv(e, pairing.key);
-    if (m && m.type === 'paired') finishPair(m);
+    if (m && m.type === 'paired2' && pairing && pairing.kp) {
+      const p = pairing, r = await openPaired(p, m);
+      if (r && r.type === 'paired' && pairing === p) finishPair(r);
+    }
     return;
   }
   if (e.kind !== 's' || !ident || e.id !== ident.dev) return;    // tin của máy khác: bỏ ngay, khỏi giải mã
@@ -513,17 +516,21 @@ function loop() {
 // đưa mã QR cho lễ tân quét: mã chỉ có hiệu lực SAU khi lễ tân quét, yêu cầu gửi trước đó máy chủ chưa nhận ra.
 async function pair(code, name, opts = {}) {
   const c = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (c.length !== 12) throw new Error('Mã ghép máy gồm 12 ký tự, dạng XXXXXX-XXXXXX');
+  if (c.length !== 26) throw new Error(c.length === 12 ? 'Mã kiểu cũ (12 ký tự) không còn dùng được. Hãy tạo mã mới.' : 'Mã ghép máy gồm 26 ký tự. Nên quét mã QR.');
+  if (!SUBTLE) throw new Error('Để ghép máy an toàn, hãy mở app bằng địa chỉ https://');
   const spa = c.slice(0, 6), secret = c.slice(6);
   cancelPair();
   stop();
   await prepare(spa);
   log('Đang tạo khóa ghép máy…');
-  const key = await importKey(await pbkdf2(secret, 'spa-pair:' + spa, 100000));
+  const raw = await pbkdf2(secret, 'spa-pair:' + spa, 100000), key = await importKey(raw);
+  // khóa tạm: sau này có lộ mã thì cũng không mở được gói ghép đã bị lưu lại
+  const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const pk = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
   const pid = rhex(6);
-  const env = await seal('p', pid, key, { type: 'pair', name: name || 'Thiết bị', t: Date.now() });
+  const env = await seal('p', pid, key, { type: 'pair', v: 2, name: name || 'Thiết bị', pk: btoa(u8bin(pk)), t: Date.now() });
   return new Promise((resolve, reject) => {
-    pairing = { pid, key, env, resolve, reject, spa };
+    pairing = { pid, key, raw, kp, pk, env, resolve, reject, spa };
     pairing.timer = setTimeout(() => { cancelPair(); reject(new Error('Không có trả lời: mã sai, đã hết hạn, hoặc máy chủ chưa chạy')); }, opts.wait || 45000);
     // gửi lại qua MỘT đường mỗi lần (nội bộ nếu có, không thì lần lượt từng kênh) -> máy chủ không bị dội tin
     let turn = 0;
@@ -537,6 +544,18 @@ async function pair(code, name, opts = {}) {
     if (PAGE_ON_PC && !NO_LAN) probeKnown();     // trang mở từ chính PC: ghép qua nội bộ, không cần Internet
     ensureInternet('ghép máy');
   });
+}
+async function openPaired(p, m) {          // phong bì trong: khóa = SHA-256("spa-ghep-2" | khóa mã | ECDH | khóa tạm máy này | khóa tạm máy chủ)
+  try {
+    const srv = binu8(atob(m.pk));
+    const pub = await crypto.subtle.importKey('raw', srv, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const z = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, p.kp.privateKey, 256));
+    const all = [enc.encode('spa-ghep-2'), p.raw, z, p.pk, srv], buf = new Uint8Array(all.reduce((n, x) => n + x.length, 0));
+    let o = 0;
+    for (const x of all) { buf.set(x, o); o += x.length; }
+    const e = parseEnv(m.box);
+    return e && e.kind === 'q' && e.id === p.pid ? await openEnv(e, await importKey(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)))) : null;
+  } catch { return null; }
 }
 async function finishPair(m) {
   const p = pairing; if (!p) return;

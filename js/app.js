@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.74';
+const APP_VERSION = 'Clinic 0.75';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -136,6 +136,7 @@ function defaultSpa() {
 // Quét nhầm mã khi kết nối: giải thích đó là mã gì và phải lấy mã nào
 function wrongPairQR(txt) {
   const s = String(txt || '');
+  if (oldPairCode(s)) return toast('Mã kiểu cũ không còn dùng được. Hãy tạo mã mới.', true);
   const install = /github\.io\/(clinic|spa-connect)/i.test(s) || /[?&](clinic|spa)=/i.test(s);
   if (!install && !/^\d{5}$|^NB\d{3}$/i.test(s.trim())) return toast('Không phải mã kết nối của Clinic', true);
   sheet(install ? 'Đây là mã cài app' : 'Đây là mã khách hàng', h('div', { style: 'display:grid;gap:10px' },
@@ -147,13 +148,15 @@ function wrongPairQR(txt) {
       h('li', {}, h('b', {}, 'Nhân viên: '), 'quản trị vào Thiết bị → "+ Ghép máy nhân viên" → máy này bấm "📷 Quét mã QR" và quét mã hiện ra.'),
       h('li', {}, h('b', {}, 'Khách hàng: '), 'lễ tân mở hồ sơ khách → "📱 Kết nối app" → máy khách quét mã hiện ra. Hoặc khách bấm "🔳 Hiện mã cho lễ tân quét".'))));
 }
-// Mã ghép trong chuỗi quét được: link ".../?ghep=XXXXXX-XXXXXX" hoặc chính mã
+// Mã ghép: 6 ký tự mã spa + 20 ký tự bí mật. Trong link thì để sau dấu # (trình duyệt không gửi phần này lên mạng).
+const codeFmt = c => [c.slice(0, 6), ...c.slice(6).match(/.{1,5}/g)].join('-');
 function pairCodeFrom(txt) {
   const s = String(txt || '').trim();
-  const m = /[?&]ghep=([A-Za-z0-9-]+)/.exec(s);
+  const m = /[?&#]ghep=([A-Za-z0-9-]+)/.exec(s);
   const c = (m ? m[1] : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return c.length === 12 ? `${c.slice(0, 6)}-${c.slice(6)}` : null;
+  return c.length === 26 ? codeFmt(c) : null;
 }
+const oldPairCode = s => (/[?&#]ghep=([A-Za-z0-9-]+)/.exec(String(s)) || ['', ''])[1].replace(/-/g, '').length === 12;
 
 // ---------- cài app vào màn hình chính ----------
 const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -184,10 +187,13 @@ function installBox() {
 }
 
 // ---------- màn hình đầu: kết nối máy với spa ----------
+// link #ghep=… mở lại trong tab đang chạy app: chỉ phần sau # đổi nên trang không tải lại
+window.addEventListener('hashchange', () => { if (/^#ghep=/.test(location.hash) && !Conn.hasIdentity()) screenPair(); });
 function screenPair(msg) {
-  const fromLink = pairCodeFrom(URLQ.get('ghep') || '');
-  if (fromLink) { try { history.replaceState(null, '', location.pathname); } catch {} URLQ.delete('ghep'); }
-  const code = h('input', { placeholder: 'XXXXXX-XXXXXX', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', class: 'big', maxlength: 16, value: fromLink || '' });
+  const inLink = /[?&#]ghep=/.test(location.search + location.hash);
+  const fromLink = inLink ? pairCodeFrom(location.search + location.hash) : null;
+  if (inLink) { if (!fromLink) msg = msg || T('Mã trong link không còn dùng được. Hãy tạo mã mới.'); try { history.replaceState(null, '', location.pathname); } catch {} }
+  const code = h('input', { placeholder: 'XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX', autocapitalize: 'characters', autocomplete: 'off', spellcheck: 'false', class: 'mono', maxlength: 40, value: fromLink || '' });
   const name = h('input', { value: guessName(), maxlength: 40 });
   const st = h('p', { class: 'small muted' }, msg || '');
   const btn = h('button', { class: 'btn' }, 'Kết nối');
@@ -196,7 +202,7 @@ function screenPair(msg) {
     busy(btn, Conn.pair(code.value, name.value.trim()).then(() => boot()).catch(e => { st.textContent = T(e.message); }));
   };
   btn.onclick = pairNow;
-  const typed = h('details', { class: 'typed', open: !!fromLink || undefined }, h('summary', {}, 'Gõ mã (12 ký tự)'),
+  const typed = h('details', { class: 'typed', open: !!fromLink || undefined }, h('summary', {}, 'Gõ mã (26 ký tự)'),
     h('div', { style: 'display:grid;gap:10px;margin-top:10px' }, field('Mã ghép máy', code), field('Tên máy này', name), btn));
   $('#app').replaceChildren(h('div', { class: 'wrap center' }, h('div', { class: 'card', style: 'display:grid;gap:12px' },
     LOGO(), h('h1', {}, 'Kết nối với Clinic'),
@@ -217,14 +223,15 @@ function screenPair(msg) {
     else st.textContent = T('Đã nhận mã. Nên cài app (hướng dẫn ở trên) rồi mở app và quét lại mã. Muốn dùng ngay trong Safari thì bấm Kết nối.');
   }
 }
-// Khách đưa mã cho lễ tân quét: app tự tạo 6 ký tự, hiện QR, rồi chờ máy chủ duyệt (lễ tân quét trong hồ sơ khách)
+// Khách đưa mã cho lễ tân quét: app tự tạo 20 ký tự, hiện QR, rồi chờ máy chủ duyệt (lễ tân quét trong hồ sơ khách)
 function showMyCode(devName) {
-  const AL = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', rb = crypto.getRandomValues(new Uint8Array(6));
-  const secret = [...rb].map(b => AL[b % AL.length]).join('');
+  const AL = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let secret = '';
+  while (secret.length < 20) for (const b of crypto.getRandomValues(new Uint8Array(32))) if (b < 248 && secret.length < 20) secret += AL[b % 31];   // 248 = 31 x 8: chia đều
   const st = h('p', { class: 'small muted' }, 'Đang chờ lễ tân quét…');
   const box = h('div', { style: 'display:grid;gap:10px;justify-items:center;text-align:center' },
     h('div', { class: 'qr' }, qrImg('SPAKHACH:' + secret)),
-    h('div', { class: 'big mono', style: 'letter-spacing:.2em' }, secret),
+    h('div', { class: 'mono', style: 'font-size:18px;overflow-wrap:anywhere' }, secret.match(/.{5}/g).join('-')),
     h('p', { class: 'small' }, 'Đưa màn hình này cho lễ tân quét. Lễ tân: mở hồ sơ khách → "📱 Kết nối app" → "Quét mã trên máy khách".'),
     st);
   const close = sheet('Mã của bạn', box);
@@ -239,13 +246,13 @@ function appConnect(c) {
   const box = h('div', { style: 'display:grid;gap:10px;justify-items:center;text-align:center' }, h('p', { class: 'small muted' }, 'Đang tạo mã…'));
   const close = sheet(`${T('Kết nối app')} · ${c.name}`, box);
   const scanCust = () => {
-    const typed = h('input', { placeholder: 'Hoặc gõ 6 ký tự hiện trên máy khách', autocapitalize: 'characters', autocomplete: 'off', maxlength: 6, class: 'mono' });
-    typed.addEventListener('keydown', e => { if (e.key === 'Enter' && typed.value.trim().length === 6) { typed.closest('.scrim') && typed.closest('.scrim').remove(); got('SPAKHACH:' + typed.value.trim()); } });
+    const typed = h('input', { placeholder: 'Hoặc gõ 20 ký tự hiện trên máy khách', autocapitalize: 'characters', autocomplete: 'off', maxlength: 30, class: 'mono' });
+    typed.addEventListener('keydown', e => { const v = typed.value.replace(/[^A-Za-z0-9]/g, ''); if (e.key === 'Enter' && v.length === 20) { typed.closest('.scrim') && typed.closest('.scrim').remove(); got('SPAKHACH:' + v); } });
     qrCamera('Quét mã trên máy khách', got, typed);
   };
   const got = txt => {
-    const m = /^SPAKHACH:([A-Z0-9]{6})$/i.exec(String(txt).trim());
-    if (!m) return toast('Không phải mã kết nối app của khách', true);
+    const m = /^SPAKHACH:([A-Z0-9]{20})$/i.exec(String(txt).trim());
+    if (!m) return toast(/^SPAKHACH:/i.test(String(txt).trim()) ? 'App trên máy khách là bản cũ: đóng hẳn app, mở lại rồi thử lần nữa.' : 'Không phải mã kết nối app của khách', true);
     api('customers.app_code', { customer_id: c.id, secret: m[1].toUpperCase() })
       .then(() => toast(I18N.lang === 'en' ? `Approved: ${c.name}'s phone will connect in a few seconds` : `Đã duyệt: máy của ${c.name} sẽ tự kết nối trong vài giây`)).catch(() => {});
   };
@@ -258,11 +265,11 @@ function appConnect(c) {
     }, 1000);
     box.replaceChildren(
       h('p', { class: 'small' }, '① Khách mở app MND Citta → "📷 Quét mã QR" → hướng vào mã này:'),
-      h('div', { class: 'qr' }, qrImg(APP_URL + '?ghep=' + r.code)),
-      h('div', { class: 'big mono' }, r.code), left,
+      h('div', { class: 'qr' }, qrImg(APP_URL + '#ghep=' + r.code)),
+      h('div', { class: 'mono', style: 'font-size:18px;overflow-wrap:anywhere' }, r.code), left,
       h('p', { class: 'small' }, '② Hoặc khách bấm "🔳 Hiện mã cho lễ tân quét" → bạn bấm:'),
       h('button', { class: 'btn', onclick: scanCust }, '📷 Quét mã trên máy khách'),
-      h('p', { class: 'small muted' }, '③ Hoặc khách gõ mã 12 ký tự ở trên. Mã dùng một lần; kết nối xong khách tự vào đúng hồ sơ của mình, không cần mật khẩu.'));
+      h('p', { class: 'small muted' }, '③ Hoặc khách gõ mã 26 ký tự ở trên. Mã dùng một lần; kết nối xong khách tự vào đúng hồ sơ của mình, không cần mật khẩu.'));
   }).catch(() => close());
 }
 // Mã QR cài app (in dán ở quầy): mở app trên điện thoại khách
@@ -1160,9 +1167,9 @@ async function vDevices(el) {
     const left = h('p', { class: 'small muted' });
     const tm = setInterval(() => { const s = Math.max(0, Math.round((end - Date.now()) / 1000)); left.textContent = T(s ? `Hết hạn sau ${Math.floor(s / 60)}:${pad(s % 60)}` : 'Đã hết hạn'); if (!s) clearInterval(tm); }, 1000);
     sheet(purpose === 'customer' ? 'Mã ghép máy cho khách' : 'Mã ghép máy nhân viên', h('div', { style: 'display:grid;gap:10px;text-align:center' },
-      h('div', { class: 'qr' }, qrImg(APP_URL + '?ghep=' + r.code)),
-      h('div', { class: 'big', style: 'font-size:30px' }, r.code), left,
-      h('p', { class: 'small muted' }, 'Trên máy mới: mở app → "📷 Quét mã QR" và quét mã này (hoặc gõ mã 12 ký tự). Máy chưa có app: quét bằng camera điện thoại để mở app rồi kết nối luôn. Mã chỉ dùng được một lần.')));
+      h('div', { class: 'qr' }, qrImg(APP_URL + '#ghep=' + r.code)),
+      h('div', { class: 'mono', style: 'font-size:18px;overflow-wrap:anywhere' }, r.code), left,
+      h('p', { class: 'small muted' }, 'Trên máy mới: mở app → "📷 Quét mã QR" và quét mã này (hoặc gõ mã 26 ký tự). Máy chưa có app: quét bằng camera điện thoại để mở app rồi kết nối luôn. Mã chỉ dùng được một lần.')));
   }).catch(() => {});
   el.replaceChildren(h('div', { class: 'card' },
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => code('staff') }, '+ Ghép máy nhân viên'), h('button', { class: 'btn ghost', onclick: () => code('customer') }, '+ Ghép máy khách'),
@@ -1433,7 +1440,7 @@ async function handleScan(raw) {
   if (!code) return;
   document.querySelectorAll('.scrim').forEach(s => s.remove());
   if (/^SPAKHACH:/i.test(code)) return toast('Đây là mã kết nối app của khách: mở hồ sơ khách rồi bấm "Kết nối app".', true);
-  if (/[?&]ghep=/.test(code)) return toast('Đây là mã ghép máy: quét bằng máy cần ghép.', true);
+  if (/[?&#]ghep=/.test(code)) return toast('Đây là mã ghép máy: quét bằng máy cần ghép.', true);
   try {
     const r = await api('scan.lookup', { code });
     if (r.kind === 'customer') { toast(`Khách: ${r.name}`); customerDetail(r.id); }
