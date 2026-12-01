@@ -7,7 +7,7 @@
  */
 (() => {
 'use strict';
-const APP_VERSION = 'Clinic 0.77';
+const APP_VERSION = 'Clinic 0.78';
 const $ = s => document.querySelector(s);
 
 // ---------- tiện ích giao diện ----------
@@ -755,7 +755,7 @@ async function vCustomers(el) {
       ...rows.map(c => h('div', { class: 'crow', onclick: () => customerDetail(c.id) },
         h('div', { class: 'st' }, personIcon(c.has_app, c.has_pkg)),
         h('div', { class: 'cc mono' }, c.code || '—'),
-        h('div', { class: 'nm' }, h('div', { class: 't' }, c.name),
+        h('div', { class: 'nm' }, h('div', { class: 't' }, c.name, c.dup ? [' ', h('span', { class: 'chip requested' }, 'Trùng mã')] : ''),
           h('div', { class: 's' }, h('span', { class: 'mob' }, [c.phone, c.code].filter(Boolean).join(' · ')),
             c.points ? h('span', {}, `${c.points} điểm`) : null)),
         h('div', { class: 'ph' }, c.phone || '—'),
@@ -771,10 +771,24 @@ async function vCustomers(el) {
   const fbtn = h('button', { class: custPkg ? 'on' : '', 'aria-pressed': String(custPkg),
     onclick: () => { custPkg = !custPkg; fbtn.className = custPkg ? 'on' : ''; fbtn.setAttribute('aria-pressed', String(custPkg)); load(); } },
     'Đang liệu trình', cnt);
+  // Mã khách trùng (2 máy chủ cùng cấp 1 mã lúc mất liên lạc): giữ đủ cả hai, nhân viên cấp mã mới cho 1 người
+  const dupBox = h('div', { class: 'banner', hidden: true });
+  Conn.request('customers.dups', {}).then(rows => {            // máy chủ cũ không có thì thôi
+    if (!rows.length) return;
+    dupBox.replaceChildren(h('span', {}, `⚠ ${rows.length} khách đang trùng mã`), ' ',h('button', { class: 'btn ghost small', onclick: () => dupSheet(rows) }, 'Xem'));
+    dupBox.hidden = false;
+  }).catch(() => {});
   el.replaceChildren(h('div', { class: 'card' }, q,
     h('div', { class: 'seg' }, fbtn,
-      ['owner', 'reception'].includes(myRole()) && h('button', { class: 'add', onclick: () => customerEdit({}) }, '+ Thêm khách')), box));
+      ['owner', 'reception'].includes(myRole()) && h('button', { class: 'add', onclick: () => customerEdit({}) }, '+ Thêm khách')), dupBox, box));
   await load();
+}
+function dupSheet(rows) {
+  let close;
+  close = sheet('Khách trùng mã', h('div', { style: 'display:grid;gap:10px' },
+    h('p', { class: 'small muted' }, 'Hai máy chủ đã cấp cùng một mã khi mất liên lạc. Hồ sơ của cả hai khách vẫn còn đủ. Nếu là hai người khác nhau: mở hồ sơ của người CHƯA in thẻ và cấp mã mới. Nếu là cùng một người: báo quản lý, đừng xóa vội.'),
+    h('div', { class: 'list' }, rows.map(c => h('div', { class: 'item', onclick: () => { close(); customerDetail(c.id); } },
+      h('div', { class: 'l mono' }, c.code), h('div', { class: 't' }, c.name), h('div', { class: 'r' }), h('div', { class: 's' }, [c.phone, dmy(c.created_at)].filter(Boolean).join(' · ')))))));
 }
 // Lịch sử chi tiết của khách - giống sheet "Chi tiết khách" cũ: mỗi buổi làm nhiều dòng dịch vụ,
 // dưỡng chất / sản phẩm đi kèm là dòng 0 đ, gói mua phát sinh theo ngày. Cũ nhất ở trên, mới nhất ở dưới (cuộn sẵn xuống cuối).
@@ -850,6 +864,9 @@ async function customerDetail(id) {
   const can = ['owner', 'reception'].includes(myRole());
   let close;
   close = sheet(c.name, h('div', { style: 'display:grid;gap:12px' },
+    (c.dups || []).length > 0 && h('div', { class: 'banner' }, '⚠ Mã này đang trùng với: ',
+      c.dups.map((d, i) => [i ? ', ' : '', h('a', { href: '#', onclick: e => { e.preventDefault(); close(); customerDetail(d.id); } }, [d.name, d.phone].filter(Boolean).join(' · '))]),
+      can && h('div', { style: 'margin-top:6px' }, h('button', { class: 'btn small', onclick: () => { close(); customerEdit(c, true); } }, 'Cấp mã mới cho khách này'))),
     // QR + mã khách luôn nằm cạnh nhau (điện thoại: QR nhỏ lại, không nhảy dòng)
     c.code && h('div', { class: 'row qrrow' }, h('div', { class: 'qr', style: 'flex:none' }, qrImg(c.code)),
       h('div', { class: 'grow', style: 'display:grid;gap:6px;min-width:0' }, h('div', { class: 'big' }, c.code),
@@ -936,7 +953,7 @@ function memberCard(c) {
     h('p', { class: 'small muted' }, 'Bấm In (hoặc Chia sẻ → In trên iPhone). Chọn khổ giấy nhỏ hoặc in trên giấy cứng rồi cắt theo viền.')),
     h('button', { class: 'btn', onclick: () => window.print() }, I18N.label('In')));
 }
-function customerEdit(c) {
+function customerEdit(c, newCode) {   // newCode: điền sẵn mã tiếp theo (khách đang trùng mã)
   const f = { name: h('input', { value: c.name || '' }), phone: h('input', { type: 'tel', value: c.phone || '' }), email: h('input', { type: 'email', value: c.email || '' }),
     birthday: h('input', { type: 'date', value: c.birthday || '' }), gender: h('select', {}, ['', 'Nữ', 'Nam', 'Khác'].map(g => h('option', { value: g, selected: g === (c.gender || '') }, g === 'Nam' ? I18N.label('Nam') : g || '—'))),
     address: h('input', { value: c.address || '' }), note: h('textarea', { value: c.note || '' }),
@@ -946,6 +963,7 @@ function customerEdit(c) {
   // gợi ý nguồn khách đã dùng + mã sẽ được cấp (danh sách gợi ý có sẵn của trình duyệt: tự đóng khi bấm ra ngoài)
   const dl = h('datalist', { id: 'nguon-khach' });
   api('customers.form_info', {}, true).then(x => {
+    if (newCode && x.next_code && f.code.value === (c.code || '')) { f.code.value = x.next_code; toast(`Đã điền mã mới ${x.next_code}. Bấm Lưu để đổi.`); }
     if (!c.id && x.next_code) f.code.placeholder = I18N.lang === 'en' ? `Leave empty: auto ${x.next_code}` : `Để trống: tự cấp ${x.next_code}`;
     const m = new Map();   // gộp "Facebook" / "FACEBOOK" / "facebook" thành một
     for (const s of x.sources || []) { const k = s.s.toLocaleUpperCase('vi'); m.set(k, (m.get(k) || 0) + s.n); }
@@ -1116,7 +1134,8 @@ async function vStaff(el) {
     h('div', { class: 'list' }, !shown.length ? h('div', { class: 'empty' }, isCust ? 'Chưa có tài khoản khách hàng' : 'Chưa có tài khoản công ty') : shown.map(u => h('div', { class: 'item', onclick: () => staffEdit(u) },
       h('div', { class: 'l' }, RANK[u.role] ? '👑' : u.role === 'customer' ? '⭐' : '👤'), h('div', { class: 't' }, u.display_name || u.username),
       h('div', { class: 'r' }, h('span', { class: 'chip' }, ROLE[u.role] || u.role), u.active ? '' : [h('br'), h('span', { class: 'chip cancelled' }, 'Khóa')],
-        u.has_pass === 0 ? [h('br'), h('span', { class: 'chip requested' }, 'Chưa có mật khẩu')] : ''),
+        u.has_pass === 0 ? [h('br'), h('span', { class: 'chip requested' }, 'Chưa có mật khẩu')] : '',
+        u.dup_name && u.has_pass ? [h('br'), h('span', { class: 'chip cancelled' }, 'Trùng tên đăng nhập')] : ''),
       h('div', { class: 's' }, [u.staff_code, u.title, u.username, u.phone].filter(Boolean).join(' · '))))),
     !isCust && h('p', { class: 'small muted' }, 'Nhân viên nhập từ dữ liệu cũ chưa có mật khẩu: bấm vào để đặt mật khẩu khi người đó cần dùng app.')));
 }
@@ -1443,9 +1462,20 @@ async function handleScan(raw) {
   if (/[?&#]ghep=/.test(code)) return toast('Đây là mã ghép máy: quét bằng máy cần ghép.', true);
   try {
     const r = await api('scan.lookup', { code });
+    if ((r.others || []).length) return scanPick(code, r);
     if (r.kind === 'customer') { toast(`Khách: ${r.name}`); customerDetail(r.id); }
     else if (r.kind === 'invoice') invoiceDetail(r.id);
   } catch {}
+}
+// Mã quét được ứng với nhiều khách / hóa đơn: cho chọn, không mở nhầm
+function scanPick(code, r) {
+  let close;
+  const inv = r.kind === 'invoice';
+  close = sheet(inv ? 'Chọn hóa đơn' : 'Chọn khách', h('div', { style: 'display:grid;gap:10px' },
+    h('div', { class: 'banner' }, inv ? `⚠ Có nhiều hóa đơn mang số ${code}. Hãy chọn đúng hóa đơn.` : `⚠ Có nhiều khách mang mã ${code}. Hãy hỏi tên hoặc số điện thoại rồi chọn đúng khách.`),
+    h('div', { class: 'list' }, [r, ...r.others].map(x => h('div', { class: 'item', onclick: () => { close(); if (inv) invoiceDetail(x.id); else customerDetail(x.id); } },
+      h('div', { class: 'l' }, inv ? '🧾' : '👤'), h('div', { class: 't' }, inv ? (x.customer_name || 'Khách lẻ') : x.name), h('div', { class: 'r' }, inv ? money(x.total) : ''),
+      h('div', { class: 's' }, inv ? dmy(x.created_at) : (x.phone || '')))))));
 }
 // Camera: đọc QR bằng jsQR (chạy trong trình duyệt, cần trang https)
 function scanSheet() {
@@ -1677,6 +1707,7 @@ async function vSystem(el) {
     const srvNote = n => n ? n.split('\n').filter(Boolean).map(l => h('div', { class: 'small', style: l.startsWith('!') ? 'color:var(--bad);font-weight:600' : 'color:var(--muted)' },
       (l.startsWith('!') ? '⚠ ' : '') + l.replace(/^!\s*/, ''))) : null;
     const verOf = v => v ? h('div', { class: 'small muted' }, `Phiên bản máy chủ: ${v}`) : null;
+    const codeOf = x => x ? h('div', { class: 'small muted' }, `Ký hiệu trên số hóa đơn: ${x}`) : null;
     const sy = await api('sync.status').catch(() => null);
     if (sy) {
       const g = sy.google || {};
@@ -1687,9 +1718,9 @@ async function vSystem(el) {
       const unseenRows = unseen.map(x => h('div', {}, `⚪ ${x.name || x.id.slice(0, 8)} — đang tắt hoặc mất liên lạc`, wakeBtn(x)));
       cards.push(h('div', { class: 'card' }, h('h2', {}, 'Máy chủ & sao lưu'),
         h('dl', { class: 'kv' },
-          h('dt', {}, 'Máy này'), h('dd', {}, `${sy.server_name}${sy.leader ? ' · đang trực' : ''}`, verOf(sy.verl), srvNote(sy.note)),
+          h('dt', {}, 'Máy này'), h('dd', {}, `${sy.server_name}${sy.leader ? ' · đang trực' : ''}`, verOf(sy.verl), codeOf(sy.inv_code), srvNote(sy.note)),
           h('dt', {}, 'Máy chủ khác'), h('dd', {}, sy.peers.length || unseen.length ? [sy.peers.map(p => h('div', {},
-            `${p.alive ? '🟢' : '⚪'} ${p.name || p.id.slice(0, 8)} — ${p.alive ? 'đồng bộ qua ' + p.via : 'mất liên lạc ' + p.seen_s + ' giây'}`, verOf(p.verl), srvNote(p.note),
+            `${p.alive ? '🟢' : '⚪'} ${p.name || p.id.slice(0, 8)} — ${p.alive ? 'đồng bộ qua ' + p.via : 'mất liên lạc ' + p.seen_s + ' giây'}`, verOf(p.verl), codeOf((sy.inv_codes || {})[p.id]), srvNote(p.note),
             !p.alive && canWake.has(p.id) ? wakeBtn(p) : null)), unseenRows] : 'Chưa có (1 máy chủ)'),
           h('dt', {}, 'Google Drive'), h('dd', {}, !g.configured ? 'Chưa cài (chạy google-drive.bat trên máy chủ)'
             : !g.enabled ? 'Đang tắt' : [

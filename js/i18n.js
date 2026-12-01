@@ -267,7 +267,16 @@ const EN = {
   'Quét bằng camera cần bản app https (app cài từ GitHub, hoặc https://IP:8443)': 'Camera scanning needs the https app (installed from GitHub, or https://IP:8443)',
   'Kênh Internet chưa dùng (đang ưu tiên nội bộ)': 'Internet channels not in use (local network preferred)',
   'tải qua Safari': 'download in Safari', 'Đang tạo khóa ghép máy…': 'Creating pairing key…',
+  'Trùng mã': 'Duplicate code', 'Khách trùng mã': 'Customers with the same code', 'Trùng tên đăng nhập': 'Duplicate username', 'Xem': 'View',
+  'Hai máy chủ đã cấp cùng một mã khi mất liên lạc. Hồ sơ của cả hai khách vẫn còn đủ. Nếu là hai người khác nhau: mở hồ sơ của người CHƯA in thẻ và cấp mã mới. Nếu là cùng một người: báo quản lý, đừng xóa vội.':
+    'Two servers gave out the same code while they were out of contact. Both customer records are complete. If they are different people: open the record of the one whose card has NOT been printed and assign a new code. If they are the same person: tell the manager, do not delete anything yet.',
+  '⚠ Mã này đang trùng với: ': '⚠ This code is also used by: ', 'Cấp mã mới cho khách này': 'Assign a new code to this customer',
+  'Chọn hóa đơn': 'Choose an invoice', 'Chọn khách': 'Choose a customer',
   // thông báo của máy chủ
+  'Cơ sở dữ liệu đang bận, thử lại': 'The database is busy, please retry', 'Không lưu được dữ liệu, thử lại': 'Could not save, please retry',
+  'Không lưu được, chưa có gì thay đổi. Hãy thử lại.': 'Could not save; nothing was changed. Please try again.',
+  'Hóa đơn này đã hủy rồi': 'This invoice has already been voided',
+  'Không khôi phục được: tên đăng nhập này đang có người dùng': 'Could not restore: this username is in use',
   'Máy này không được ghép bằng mã khởi tạo': 'This device was not paired with the setup code', 'Clinic đã có tài khoản chủ': 'The clinic already has an owner account',
   'Tên đăng nhập cần ít nhất 3 ký tự': 'Username needs at least 3 characters', 'Mật khẩu cần ít nhất 6 ký tự': 'Password needs at least 6 characters',
   'Máy này được ghép cho khách hàng, không đăng nhập tài khoản nhân viên được': 'This device is paired for a customer; staff accounts cannot log in here',
@@ -301,6 +310,11 @@ const EN = {
 
 // Câu có chèn số liệu / tên: [mẫu, bản dịch] (bản dịch là chuỗi có $1.. hoặc hàm)
 const RX = [
+  [/^⚠ (\d+) khách đang trùng mã$/, '⚠ $1 customers share a code'], [/^Ký hiệu trên số hóa đơn: (.+)$/, 'Invoice number code: $1'],
+  [/^Đã điền mã mới (.+)\. Bấm Lưu để đổi\.$/, 'New code $1 filled in. Tap Save to apply it.'],
+  [/^⚠ Có nhiều hóa đơn mang số (.+)\. Hãy chọn đúng hóa đơn\.$/, '⚠ Several invoices have the number $1. Choose the right one.'],
+  [/^⚠ Có nhiều khách mang mã (.+)\. Hãy hỏi tên hoặc số điện thoại rồi chọn đúng khách\.$/, '⚠ Several customers have the code $1. Ask for the name or phone number, then choose the right one.'],
+  [/^Có (\d+) tài khoản trùng tên đăng nhập này\. Nhờ quản lý đổi tên đăng nhập ở mục Tài khoản$/, '$1 accounts share this username. Ask a manager to change one of them under Accounts'],
   [/^(\d+) hóa đơn đã thu( · danh sách hiện 500 hóa đơn gần nhất)?$/, (m, n, x) => `${n} invoices paid${x ? ' · list shows the latest 500' : ''}`],
   [/^(\d+) phút trước$/, '$1 min ago'], [/^(\d+) giờ trước$/, '$1 h ago'], [/^(\d+) ngày trước$/, '$1 days ago'],
   [/^(\d+) giờ (\d+) phút$/, '$1 h $2 min'], [/^([+-]?\d+) buổi$/, '$1 sessions'], [/^(-?\d+) điểm$/, '$1 points'],
